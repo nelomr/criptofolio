@@ -25,7 +25,7 @@ For anything beyond a small fix, **open an issue and wait for a maintainer respo
 | Bug fix with a clear reproduction | Recommended |
 | New feature, UI change, behaviour change | **Required** |
 | New exchange, wallet, market-data provider or CSV source format | **Required** (use the *Integration proposal* template) |
-| New runtime dependency | **Required** |
+| New runtime dependency | Recommended |
 | Refactor, architecture or tooling change | **Required** |
 | Changes to tax logic (FIFO, IRPF, cost basis) | **Required** |
 
@@ -58,7 +58,7 @@ Contributions from companies and from authors of exchange SDKs, APIs or data ser
 2. **No affiliate, referral, broker or partner identifiers.** No referral links, broker IDs, rebate codes, `clientOrderId` prefixes or anything else that earns anyone revenue from Criptofolio's users. This includes defaults that can be changed in config.
 3. **No telemetry or extra network calls.** An SDK must not report usage, fetch remote config or contact any host other than the exchange API the user enabled.
 4. **Behind a port, never in the domain.** Integrations are implemented as adapters behind the existing ports in `apps/backend/src/core/domain/ports`. Domain and application code must not import a vendor SDK.
-5. **A new dependency must earn its place.** Existing adapters talk to exchanges directly with `fetch` and `ws`, validated by Zod schemas. Explain why that is not enough, and show that the package is actively maintained, has a license compatible with AGPL-3.0, has a small install footprint and runs no install scripts. Replacing a working native adapter with an SDK is unlikely to be accepted unless it fixes a real, demonstrated problem.
+5. **SDKs and libraries are welcome when they help.** Using a well-maintained SDK in an adapter is fine, for example for reconnection, rate limits or signing. In the PR, say what it improves, and confirm the package is maintained, has a license compatible with AGPL-3.0 and runs no install scripts. Validate the data it returns with Zod at the adapter edge, as the other adapters do.
 6. **No branding or promotion.** No logos, badges, "powered by" text or links to the vendor in the UI, README or docs, beyond a factual mention where the dependency is documented.
 7. **Read-only by design.** Criptofolio only reads data from exchanges. Integrations must work with read-only API keys and must never place orders, withdraw or move funds.
 
