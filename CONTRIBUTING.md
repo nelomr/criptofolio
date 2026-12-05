@@ -15,21 +15,11 @@ Good code that does not fit the direction can still be declined. If that happens
 
 There is no response-time guarantee. Small, focused, well-explained pull requests get reviewed first.
 
-## Before you write code: open an issue first
+## Small or big?
 
-For anything beyond a small fix, **open an issue and wait for a maintainer response before you start**. That way you know the change is wanted before you spend time on it.
+**Small changes: just open a PR.** Bug fixes, adapter improvements, tests, docs and translations don't need any prior discussion.
 
-| Change | Issue first? |
-| --- | --- |
-| Typo, broken link, docs clarification | No, open the PR directly |
-| Bug fix with a clear reproduction | Recommended |
-| New feature, UI change, behaviour change | **Required** |
-| New exchange, wallet, market-data provider or CSV source format | **Required** (use the *Integration proposal* template) |
-| New runtime dependency | Recommended |
-| Refactor, architecture or tooling change | **Required** |
-| Changes to tax logic (FIFO, IRPF, cost basis) | **Required** |
-
-Pull requests that need an issue and arrive without an approved one may be closed without review.
+**Big changes: check first.** For a new feature, a large refactor or changes to tax logic (FIFO, IRPF, cost basis), open a quick issue or a draft PR first, so we agree on the direction before you spend much time on it.
 
 ## What is welcome
 
@@ -64,7 +54,7 @@ Contributions from companies and from authors of exchange SDKs, APIs or data ser
 
 ## Contributor License Agreement (CLA)
 
-All code contributions require agreement to the [Contributor License Agreement](CLA.md). You agree by ticking the CLA checkbox in the pull request template. Pull requests without that agreement will not be merged.
+All code contributions require agreement to the [Contributor License Agreement](CLA.md). You agree by ticking the CLA checkbox in the pull request template.
 
 ## Development workflow
 
@@ -97,17 +87,11 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/) and 
 - Lower-case subject, at most 100 characters.
 - Example: `fix(ingestion): keep fee asset when kraken row has zero fee`.
 
-Pull requests are squash-merged, so the **PR title must also be a valid Conventional Commit**: it becomes the commit message on `main`.
+Pull requests are squash-merged and the PR title becomes the commit message, so a Conventional Commit title is appreciated. The maintainer can fix it on merge.
 
 ### Changesets
 
-If your change affects users (a feature, fix or behaviour change), add a changeset:
-
-```bash
-pnpm changeset
-```
-
-Docs, tests and internal refactors do not need one.
+Optional. If your change affects users you can add one with `pnpm changeset`; otherwise the maintainer adds it before release.
 
 ### Quality gate
 
@@ -134,8 +118,8 @@ See [docs/architecture.md](docs/architecture.md) for details.
 ## Opening the pull request
 
 - Keep it small and focused on one concern. Split large work into a series of PRs.
-- Fill in the pull request template completely. PRs with an empty or deleted template will be closed.
-- Link the issue it resolves (`Closes #123`).
+- Fill in the short pull request template.
+- Link the issue it resolves, if there is one (`Closes #123`).
 - Explain **why**, not only what. Include evidence: a failing test, logs, API responses, screenshots for UI changes.
 - Keep the PR up to date with `main` and respond to review comments. PRs inactive for 30 days after a review may be closed.
 
