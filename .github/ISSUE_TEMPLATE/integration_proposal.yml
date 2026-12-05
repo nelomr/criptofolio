@@ -1,0 +1,72 @@
+name: Integration proposal
+description: Propose a new exchange, wallet, market-data provider, CSV source format or SDK.
+title: "integration: "
+labels: ["integration", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the [third-party contribution rules](https://github.com/nelomr/criptofolio/blob/main/CONTRIBUTING.md#third-party-vendor-and-sdk-contributions)
+        first. Wait for approval on this issue before opening a pull request.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Integration type
+      options:
+        - CSV/XLSX source format profile
+        - Exchange API (read-only balances/transactions)
+        - Market-data provider (prices, history)
+        - Wallet / on-chain source
+        - Third-party SDK or library replacing an existing adapter
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: Service or package
+      placeholder: e.g. Bitvavo, or npm package `example-sdk`
+    validations:
+      required: true
+  - type: textarea
+    id: value
+    attributes:
+      label: Value for users
+      description: Who needs this and what does it unlock? If it replaces an existing adapter, what concrete problem does it fix?
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Implementation outline
+      description: Which port does it implement? New dependencies (name, license, size, maintenance)? Network hosts contacted?
+    validations:
+      required: true
+  - type: dropdown
+    id: affiliation
+    attributes:
+      label: Affiliation
+      description: Are you affiliated with the service or package (employee, maintainer, partner, paid)?
+      options:
+        - "No"
+        - "Yes"
+    validations:
+      required: true
+  - type: input
+    id: affiliation_details
+    attributes:
+      label: Affiliation details
+      description: Required if you answered Yes.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Commitments
+      options:
+        - label: No affiliate, referral, broker, rebate or partner identifiers, not even as config defaults.
+          required: true
+        - label: No telemetry, and no hosts contacted other than the API the user enables.
+          required: true
+        - label: Works with read-only keys and never places orders or moves funds.
+          required: true
+        - label: No branding, logos or promotional links in the UI or docs.
+          required: true

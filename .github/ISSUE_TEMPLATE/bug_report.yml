@@ -1,0 +1,66 @@
+name: Bug report
+description: Something does not work as expected.
+title: "bug: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Search [existing issues](https://github.com/nelomr/criptofolio/issues) first.
+        **Never paste API keys, real balances, wallet addresses or unredacted exchange exports.**
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Import a Kraken CSV with ...
+        2. Open the Tax Report view
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CSV/XLSX ingestion
+        - FIFO / tax report
+        - Portfolio analytics
+        - Market data / live prices
+        - Secrets vault
+        - AI advisor
+        - UI
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Criptofolio version or commit
+      placeholder: v0.1.0 or 2f652d8
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: macOS 15, Node 24.16, Chrome 131
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Redact any personal or financial data.
+      render: shell
