@@ -7,6 +7,27 @@ export const en: I18nDictionary = {
   "navbar.settings": "Settings",
   "navbar.logout": "Logout",
 
+  // Sidebar Navigation
+  "sidebar.workspace_badge": "Institutional Ledger",
+  "sidebar.live_tag": "Live",
+  "sidebar.group.workspace": "Workspace",
+  "sidebar.group.configuration": "Configuration",
+  "sidebar.nav.holdings_lots": "Holdings & Lots",
+  "sidebar.nav.analytics_risk": "Analytics & Risk",
+  "sidebar.nav.spot_ledger": "Spot Ledger",
+  "sidebar.nav.derivatives": "Derivatives",
+  "sidebar.nav.fiscal_report": "Fiscal Report",
+  "sidebar.nav.currency_locale": "Currency & Locale",
+  "sidebar.nav.vault": "Vault",
+  "sidebar.nav.ai_advisor": "AI Advisor",
+  "sidebar.advisor.subtitle": "Ask your ledger data",
+  "sidebar.collapse": "Collapse sidebar",
+  "sidebar.expand": "Expand sidebar",
+  "sidebar.open_menu": "Open navigation menu",
+  "sidebar.close_menu": "Close navigation menu",
+  "sidebar.navigation_label": "Workspace navigation",
+  "sidebar.stream.label": "Market Stream",
+
   // Common
   "common.not_available": "N/A",
   "common.edit_disabled": "Editing for transaction {id} is currently disabled.",

@@ -89,7 +89,7 @@ function onCloseAutoFocus(event: Event): void {
     <SheetContent
       side="right"
       hide-close
-      class="flex w-full flex-col gap-0 border-border-soft bg-surface p-0 shadow-modal sm:max-w-none md:w-[420px] motion-reduce:transition-none motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none"
+      class="flex w-full flex-col gap-0 border-border-soft bg-surface p-0 shadow-modal sm:max-w-none md:w-[420px] md:inset-y-3 md:right-3 md:h-[calc(100vh-1.5rem)] md:rounded-2xl md:border motion-reduce:transition-none motion-reduce:data-[state=open]:animate-none motion-reduce:data-[state=closed]:animate-none"
       @close-auto-focus="onCloseAutoFocus"
     >
       <header class="flex h-14 shrink-0 items-center justify-between border-b border-border-soft px-4">

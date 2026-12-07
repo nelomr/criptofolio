@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import TaxReportHeader from "./components/TaxReportHeader.vue";
 import TaxReportSummaryCards from "./components/TaxReportSummaryCards.vue";
 import TaxReportCurrencyStatement from "./components/TaxReportCurrencyStatement.vue";
@@ -23,7 +24,25 @@ import { useSelectableAccountsQuery } from "@/composables/queries/useSettingsQue
 import { useI18n } from "@/composables/useI18n";
 import type { AccountId, TransactionIdHash } from "@/core/domain/models/BrandedTypes";
 
+type TaxTab = "ledgers" | "report" | "chat";
+type MarketTab = "spot" | "futures";
+
+function parseTaxTab(value: unknown): TaxTab {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (raw === "report" || raw === "chat" || raw === "ledgers") {
+    return raw;
+  }
+  return "ledgers";
+}
+
+function parseMarketTab(value: unknown): MarketTab {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw === "futures" ? "futures" : "spot";
+}
+
 const { t } = useI18n();
+const route = useRoute();
+const router = useRouter();
 const { metrics, syncWeb3, selectedYear, effectiveYear, report } = useTaxReportPort();
 
 // Declarative reads and writes only — no fiscal state is held in a global store.
@@ -130,30 +149,194 @@ watch(
   { immediate: true },
 );
 
-const activeMarket = ref<"spot" | "futures">("spot");
+const activeTab = ref<TaxTab>(parseTaxTab(route?.query?.tab));
+const activeMarket = ref<MarketTab>(parseMarketTab(route?.query?.market));
 const isUploadModalOpen = ref(false);
+
+watch(
+  () => [route?.query?.tab, route?.query?.market] as const,
+  ([nextTab, nextMarket]) => {
+    const parsedTab = parseTaxTab(nextTab);
+    if (activeTab.value !== parsedTab) {
+      activeTab.value = parsedTab;
+    }
+    if (nextMarket !== undefined || parsedTab === "ledgers") {
+      const parsedMarket = parseMarketTab(nextMarket);
+      if (activeMarket.value !== parsedMarket) {
+        activeMarket.value = parsedMarket;
+      }
+    }
+  },
+);
+
+function handleTabChange(value: string | number) {
+  const nextTab = parseTaxTab(value);
+  activeTab.value = nextTab;
+
+  if (!router || !route) return;
+
+  if (nextTab === "ledgers") {
+    if (route.query?.tab === "ledgers" && route.query?.market === activeMarket.value) return;
+    router.replace({
+      query: { ...route.query, tab: "ledgers", market: activeMarket.value },
+    });
+  } else {
+    if (route.query?.tab === nextTab && route.query?.market === undefined) return;
+    const { market: _removed, ...rest } = route.query;
+    router.replace({
+      query: { ...rest, tab: nextTab },
+    });
+  }
+}
+
+function handleMarketChange(value: string | number) {
+  const nextMarket = parseMarketTab(value);
+  activeMarket.value = nextMarket;
+
+  if (!router || !route) return;
+
+  if (route.query?.tab === "ledgers" && route.query?.market === nextMarket) return;
+  router.replace({
+    query: { ...route.query, tab: "ledgers", market: nextMarket },
+  });
+}
 </script>
 
 <template>
-  <div class="space-y-6 relative w-full">
-    <div class="absolute -z-10 inset-0 overflow-hidden pointer-events-none">
-      <div
-        class="absolute -top-1/2 -right-1/2 w-[1000px] h-[1000px] rounded-full bg-primary/5 blur-[120px]"
-      />
-      <div
-        class="absolute -bottom-1/2 -left-1/2 w-[800px] h-[800px] rounded-full bg-primary/5 blur-[100px]"
-      />
-    </div>
-
+  <div class="flex flex-col w-full">
     <!-- Adapter orchestrating Dumb components -->
     <TaxReportHeader @sync="syncWeb3" @upload="isUploadModalOpen = true" />
 
-    <TaxReportCurrencyStatement
-      v-if="report"
-      :currency="report.currency"
-      :conversion="report.conversion"
-      :unconvertible-events="report.unconvertibleEvents"
-    />
+    <div class="px-4 py-5 sm:px-6 sm:py-6 lg:px-7 space-y-6">
+      <div
+        v-if="report"
+        class="rounded-xl border border-border-soft bg-surface-2 px-4 py-3 [&>section]:mb-0"
+      >
+        <TaxReportCurrencyStatement
+          :currency="report.currency"
+          :conversion="report.conversion"
+          :unconvertible-events="report.unconvertibleEvents"
+        />
+      </div>
+
+      <TaxReportSummaryCards :metrics="metrics" />
+
+      <Tabs
+        :model-value="activeTab"
+        class="space-y-5"
+        @update:model-value="handleTabChange"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft pb-3">
+          <TabsList class="bg-surface-3 border border-border-soft">
+            <TabsTrigger value="ledgers" class="cursor-pointer">
+              <div class="flex items-center gap-2">
+                <BookText class="w-4 h-4" />
+                {{ t("tax.tabs.ledgers") }}
+              </div>
+            </TabsTrigger>
+            <TabsTrigger value="report" class="cursor-pointer">
+              <div class="flex items-center gap-2">
+                <FileText class="w-4 h-4" />
+                {{ t("tax.tabs.report") }}
+              </div>
+            </TabsTrigger>
+            <TabsTrigger value="chat" class="cursor-pointer">
+              <div class="flex items-center gap-2">
+                <MessageSquare class="w-4 h-4" />
+                {{ t("tax.tabs.chat") }}
+              </div>
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent value="ledgers" class="space-y-6 mt-0">
+          <!-- 12-column responsive integrity & pending values band -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div class="lg:col-span-5 min-w-0">
+              <IntegrityCard
+                :report="integrityReport ?? null"
+                :isLoading="integrityLoading"
+                :isRebuilding="rebuild.isLoading.value"
+                @rebuild="runRebuild"
+              />
+            </div>
+
+            <div class="lg:col-span-7 min-w-0">
+              <PendingValuesReview
+                :rows="pendingRows"
+                :accounts="destinationAccounts"
+                :isLoading="integrityLoading"
+                :isSubmitting="isSubmittingOverride"
+                @editRow="openEditFromPendingReview"
+                @assignDestination="declareDestination"
+              />
+            </div>
+          </div>
+
+          <!-- Operations Ledgers Sub-Tabs -->
+          <Tabs
+            :model-value="activeMarket"
+            class="space-y-4"
+            @update:model-value="handleMarketChange"
+          >
+            <div
+              class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-soft bg-surface-2 px-4 py-2.5"
+            >
+              <TabsList class="bg-surface border border-border-soft shadow-soft">
+                <TabsTrigger value="spot" class="cursor-pointer">
+                  {{ t("tax.tabs.spot") }}
+                </TabsTrigger>
+                <TabsTrigger value="futures" class="cursor-pointer">
+                  {{ t("tax.tabs.futures") }}
+                </TabsTrigger>
+              </TabsList>
+
+              <YearFilter
+                v-if="activeMarket === 'spot'"
+                :available-years="availableYears"
+                v-model="spotYearFilter"
+              />
+              <YearFilter
+                v-else
+                :available-years="availableYears"
+                v-model="derivativesYearFilter"
+              />
+            </div>
+
+            <TabsContent value="spot" class="mt-0">
+              <TaxTransactionsTable
+                :transactions="filteredSpot"
+                :isLoading="spotLoading"
+                @edit="openEditFromLedgers"
+                @delete="handleDelete"
+              />
+            </TabsContent>
+            <TabsContent value="futures" class="mt-0">
+              <TaxDerivativesTable
+                :transactions="filteredDerivatives"
+                :isLoading="derivativesLoading"
+                @edit="handleEditDerivative"
+                @delete="handleDelete"
+              />
+            </TabsContent>
+          </Tabs>
+        </TabsContent>
+
+        <TabsContent value="report" class="space-y-4 mt-0">
+          <!-- Fiscal audit controls + FIFO traceability table -->
+          <TaxReportTab />
+        </TabsContent>
+
+        <TabsContent value="chat" class="space-y-4 mt-0">
+          <!-- Placeholder for chat -->
+          <div
+            class="h-64 rounded-xl border border-border-soft bg-surface-2 flex items-center justify-center text-muted"
+          >
+            {{ t("tax.tabs.chat_dev") }}
+          </div>
+        </TabsContent>
+      </Tabs>
+    </div>
 
     <Teleport to="body">
       <Transition name="modal">
@@ -178,106 +361,6 @@ const isUploadModalOpen = ref(false);
         </div>
       </Transition>
     </Teleport>
-
-    <TaxReportSummaryCards :metrics="metrics" />
-
-    <Tabs defaultValue="ledgers" class="space-y-4">
-      <TabsList>
-        <TabsTrigger value="ledgers" class="cursor-pointer">
-          <div class="flex items-center gap-2">
-            <BookText class="w-4 h-4" />
-            {{ t("tax.tabs.ledgers") }}
-          </div>
-        </TabsTrigger>
-        <TabsTrigger value="report" class="cursor-pointer">
-          <div class="flex items-center gap-2">
-            <FileText class="w-4 h-4" />
-            {{ t("tax.tabs.report") }}
-          </div>
-        </TabsTrigger>
-        <TabsTrigger value="chat" class="cursor-pointer">
-          <div class="flex items-center gap-2">
-            <MessageSquare class="w-4 h-4" />
-            {{ t("tax.tabs.chat") }}
-          </div>
-        </TabsTrigger>
-      </TabsList>
-
-      <TabsContent value="ledgers" class="space-y-4 mt-4">
-        <IntegrityCard
-          :report="integrityReport ?? null"
-          :isLoading="integrityLoading"
-          :isRebuilding="rebuild.isLoading.value"
-          @rebuild="runRebuild"
-        />
-
-        <PendingValuesReview
-          :rows="pendingRows"
-          :accounts="destinationAccounts"
-          :isLoading="integrityLoading"
-          :isSubmitting="isSubmittingOverride"
-          @editRow="openEditFromPendingReview"
-          @assignDestination="declareDestination"
-        />
-
-        <!-- Operations Ledgers Sub-Tabs -->
-        <Tabs v-model="activeMarket" class="space-y-4 mt-4">
-          <TabsList>
-            <TabsTrigger value="spot" class="cursor-pointer">
-              {{ t("tax.tabs.spot") }}
-            </TabsTrigger>
-            <TabsTrigger value="futures" class="cursor-pointer">
-              {{ t("tax.tabs.futures") }}
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="spot">
-            <div class="flex items-center justify-between py-2 mb-4">
-              <YearFilter
-                :available-years="availableYears"
-                v-model="spotYearFilter"
-              />
-            </div>
-
-            <TaxTransactionsTable
-              :transactions="filteredSpot"
-              :isLoading="spotLoading"
-              @edit="openEditFromLedgers"
-              @delete="handleDelete"
-            />
-          </TabsContent>
-          <TabsContent value="futures">
-            <div class="flex items-center justify-between py-2 mb-4">
-              <YearFilter
-                :available-years="availableYears"
-                v-model="derivativesYearFilter"
-              />
-            </div>
-
-            <TaxDerivativesTable
-              :transactions="filteredDerivatives"
-              :isLoading="derivativesLoading"
-              @edit="handleEditDerivative"
-              @delete="handleDelete"
-            />
-          </TabsContent>
-        </Tabs>
-      </TabsContent>
-
-      <TabsContent value="report" class="space-y-4 mt-4">
-        <!-- Fiscal audit controls + FIFO traceability table -->
-        <TaxReportTab />
-      </TabsContent>
-
-      <TabsContent value="chat" class="space-y-4 mt-4">
-        <!-- Placeholder for chat -->
-        <div
-          class="h-64 rounded-xl border border-primary/10 bg-card/50 flex items-center justify-center text-muted-foreground"
-        >
-          {{ t("tax.tabs.chat_dev") }}
-        </div>
-      </TabsContent>
-    </Tabs>
 
     <EditSpotTransactionDialog
       :open="editingIdHash !== null"

@@ -7,6 +7,27 @@ export const es: I18nDictionary = {
   "navbar.settings": "Ajustes",
   "navbar.logout": "Cerrar sesión",
 
+  // Sidebar Navigation
+  "sidebar.workspace_badge": "Libro Institucional",
+  "sidebar.live_tag": "En vivo",
+  "sidebar.group.workspace": "Espacio de trabajo",
+  "sidebar.group.configuration": "Configuración",
+  "sidebar.nav.holdings_lots": "Posiciones y Lotes",
+  "sidebar.nav.analytics_risk": "Analítica y Riesgo",
+  "sidebar.nav.spot_ledger": "Libro Spot",
+  "sidebar.nav.derivatives": "Derivados",
+  "sidebar.nav.fiscal_report": "Informe Fiscal",
+  "sidebar.nav.currency_locale": "Divisa e Idioma",
+  "sidebar.nav.vault": "Bóveda",
+  "sidebar.nav.ai_advisor": "Asesor IA",
+  "sidebar.advisor.subtitle": "Consulta tu libro contable",
+  "sidebar.collapse": "Contraer barra lateral",
+  "sidebar.expand": "Expandir barra lateral",
+  "sidebar.open_menu": "Abrir menú de navegación",
+  "sidebar.close_menu": "Cerrar menú de navegación",
+  "sidebar.navigation_label": "Navegación del espacio de trabajo",
+  "sidebar.stream.label": "Flujo de mercado",
+
   // Common
   "common.not_available": "N/D",
   "common.edit_disabled":

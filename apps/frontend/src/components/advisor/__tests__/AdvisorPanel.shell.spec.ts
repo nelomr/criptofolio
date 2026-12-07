@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
-import AppHeader from '@/components/layout/AppHeader.vue'
+import AppSidebar from '@/components/layout/AppSidebar.vue'
 import appSource from '@/App.vue?raw'
 import advisorPanelSource from '../AdvisorPanel.vue?raw'
 import sheetContentSource from '@/components/ui/sheet/SheetContent.vue?raw'
@@ -22,8 +22,8 @@ vi.mock('@/composables/useI18n', async () => {
 })
 
 const Host = {
-  components: { AppHeader, AdvisorPanel },
-  template: '<div><AppHeader /><AdvisorPanel /></div>',
+  components: { AppSidebar, AdvisorPanel },
+  template: '<div><AppSidebar /><AdvisorPanel /></div>',
 }
 
 let wrapper: VueWrapper | undefined

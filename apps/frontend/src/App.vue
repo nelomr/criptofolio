@@ -1,16 +1,23 @@
 <script setup lang="ts">
 /**
- * App — Component description.
+ * App — Root Inset Modular SaaS Workspace Shell (Variant B).
+ *
+ * Hosts the collapsible left AppSidebar on --surface-2 and the inset rounded --surface
+ * workspace sheet, while preserving global error listeners, language init, market SSE stream,
+ * AdvisorPanel, and Sonner toaster verbatim.
  */
 
-import { onMounted, onUnmounted } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
+import { Menu, Sparkles } from "lucide-vue-next";
 import { toast } from "vue-sonner";
 import { errorBus } from "@/core/infrastructure/errors/errorBus";
 import type { ValidationErrorPayload, OperationErrorPayload } from "@/core/infrastructure/errors/errorBus";
-import AppHeader from "@/components/layout/AppHeader.vue";
+import appLogo from "@/assets/favicon.svg";
+import AppSidebar from "@/components/layout/AppSidebar.vue";
 import AdvisorPanel from "@/components/advisor/AdvisorPanel.vue";
 import AppToaster from "@/components/layout/AppToaster.vue";
 import { useI18n } from "@/composables/useI18n";
+import { useAdvisorPanel } from "@/composables/useAdvisorPanel";
 import { useInitializeLanguageQuery } from "@/composables/queries/useSettingsQueries";
 import { useMarketDataFeed } from "@/composables/queries/useMarketDataFeed";
 
@@ -21,6 +28,9 @@ import { useMarketDataFeed } from "@/composables/queries/useMarketDataFeed";
 // ---------------------------------------------------------------------------
 
 const { t } = useI18n();
+const { isOpen: isAdvisorOpen, toggle: toggleAdvisor } = useAdvisorPanel();
+const isMobileSidebarOpen = ref(false);
+const mobileAdvisorTrigger = ref<HTMLButtonElement>();
 
 // Initialize language from backend
 useInitializeLanguageQuery();
@@ -72,18 +82,59 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="min-h-screen flex flex-col bg-background text-foreground font-sans selection:bg-primary/30"
+    class="min-h-screen flex flex-col lg:flex-row bg-surface-2 text-foreground font-sans selection:bg-primary/30"
   >
-    <AppHeader />
+    <!-- Compact Mobile Header (< 1024px) -->
+    <header
+      class="flex lg:hidden sticky top-0 z-40 h-14 items-center justify-between border-b border-border-soft bg-surface-2/95 px-3 backdrop-blur-md"
+    >
+      <div class="flex items-center gap-2.5">
+        <button
+          type="button"
+          data-testid="mobile-menu-trigger"
+          :aria-label="t('sidebar.open_menu')"
+          :aria-expanded="isMobileSidebarOpen"
+          class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-surface text-fg shadow-soft transition-colors hover:bg-surface-3 cursor-pointer"
+          @click="isMobileSidebarOpen = true"
+        >
+          <Menu class="h-4 w-4" />
+        </button>
+        <RouterLink to="/" class="flex items-center gap-2.5">
+          <img :src="appLogo" alt="Criptofolio" class="h-7 w-7 shrink-0 object-contain" />
+          <span class="font-sans text-[15px] font-semibold tracking-tight text-fg">
+            {{ t("dashboard.title") }}
+          </span>
+        </RouterLink>
+      </div>
 
-    <!-- Main Content -->
-    <main class="flex-1 mx-auto max-w-[1600px] px-4 md:px-6 py-8 w-full">
-      <RouterView v-slot="{ Component }">
-        <transition name="page" mode="out-in">
-          <component :is="Component" />
-        </transition>
-      </RouterView>
-    </main>
+      <button
+        ref="mobileAdvisorTrigger"
+        type="button"
+        :title="t('advisor.open')"
+        :aria-label="t('advisor.open')"
+        :aria-expanded="isAdvisorOpen"
+        class="flex h-8 w-8 items-center justify-center rounded-md border border-border-soft bg-surface text-muted shadow-soft hover:text-fg hover:bg-surface-3 cursor-pointer"
+        @click="toggleAdvisor(mobileAdvisorTrigger)"
+      >
+        <Sparkles class="h-4 w-4" />
+      </button>
+    </header>
+
+    <!-- Persistent Collapsible Left Sidebar (desktop) + Mobile Sheet Drawer -->
+    <AppSidebar v-model:mobile-open="isMobileSidebarOpen" />
+
+    <!-- Inset Framed Workspace Sheet -->
+    <div class="flex flex-1 min-w-0 p-2 md:p-3 lg:pl-0">
+      <main
+        class="flex-1 min-w-0 w-full overflow-x-clip rounded-2xl border border-border/40 bg-surface shadow-soft p-0"
+      >
+        <RouterView v-slot="{ Component }">
+          <transition name="page" mode="out-in">
+            <component :is="Component" />
+          </transition>
+        </RouterView>
+      </main>
+    </div>
 
     <AdvisorPanel />
 
