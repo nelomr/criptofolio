@@ -25,20 +25,67 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - name: Detect release-version-only change
+        id: changes
+        run: |
+          set -euo pipefail
+          if ! git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            echo "skip_suite=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only HEAD^1 HEAD)
+          if [[ -z "$CHANGED" ]]; then
+            echo "skip_suite=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Only skip the heavy test suite when EVERY changed file is release metadata
+          # (.changeset/*, CHANGELOG.md, or a version-only bump in package.json).
+          RELEASE_ONLY=true
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            if [[ "$file" =~ ^\.changeset/.*$ ]] || [[ "$file" =~ ^(.*/)?CHANGELOG\.md$ ]]; then
+              continue
+            elif [[ "$file" =~ ^(.*/)?package\.json$ ]]; then
+              NON_VERSION=$(git diff -U0 HEAD^1 HEAD -- "$file" | grep -E '^[+-]' | grep -vE '^(---|\+\+\+|[+-][[:space:]]*"version":[[:space:]]*"[^"]+",?$)' || true)
+              if [[ -n "$NON_VERSION" ]]; then
+                RELEASE_ONLY=false
+                break
+              fi
+            else
+              RELEASE_ONLY=false
+              break
+            fi
+          done <<< "$CHANGED"
+
+          if [[ "$RELEASE_ONLY" == "true" ]]; then
+            echo "⚡ Release-version-only change detected — skipping redundant typecheck & test suite."
+            echo "skip_suite=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip_suite=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup pnpm
+        if: steps.changes.outputs.skip_suite != 'true'
         uses: pnpm/action-setup@v6
 
       - name: Setup Node
+        if: steps.changes.outputs.skip_suite != 'true'
         uses: actions/setup-node@v6
         with:
           node-version: 24
           cache: pnpm
 
       - name: Install dependencies
+        if: steps.changes.outputs.skip_suite != 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Restore Turborepo cache
+        if: steps.changes.outputs.skip_suite != 'true'
         uses: actions/cache@v6
         with:
           path: .turbo
@@ -47,9 +94,11 @@ jobs:
             turbo-
 
       - name: Type check (all packages)
+        if: steps.changes.outputs.skip_suite != 'true'
         run: pnpm exec turbo run typecheck
 
       - name: Unit tests (all packages)
+        if: steps.changes.outputs.skip_suite != 'true'
         run: pnpm run test:packages
 
   # ─────────────────────────────────────────────
