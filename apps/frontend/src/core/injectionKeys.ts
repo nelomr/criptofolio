@@ -45,3 +45,20 @@ export const SETTINGS_PORT_KEY: InjectionKey<ISettingsPort> =
 /** Injection key for the AI advisor port (Ports) */
 import type { IAdvisorPort } from "./domain/ports/IAdvisorPort";
 export const ADVISOR_PORT_KEY: InjectionKey<IAdvisorPort> = Symbol("IAdvisorPort");
+
+/** Injection key for the market data port (Ports) */
+import type { IMarketDataPort } from "./domain/ports/IMarketDataPort";
+export const MARKET_DATA_PORT_KEY: InjectionKey<IMarketDataPort> =
+  Symbol("MarketDataPort");
+
+/**
+ * Demo control surface. Only provided when `VITE_DEMO_MODE === 'true'`;
+ * production builds never provide this key.
+ */
+export interface DemoControl {
+  readonly isDemo: true;
+  reset(): void;
+}
+
+/** Injection key for the demo control (only provided in demo builds) */
+export const DEMO_CONTROL_KEY: InjectionKey<DemoControl> = Symbol("DemoControl");

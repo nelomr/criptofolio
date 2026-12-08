@@ -37,3 +37,26 @@ The CI pipeline SHALL include a `leak-scan` job that runs the scanner with the r
 - **WHEN** no finding exists in the history
 - **THEN** the `leak-scan` job passes alongside the existing quality job
 
+### Requirement: GitHub Pages Static Demo Deployment Workflow
+The repository SHALL define `.github/workflows/pages.yml` to build and deploy the frontend static demo to GitHub Pages on pushes to `main` and manual `workflow_dispatch` invocations. The workflow MUST build `apps/frontend/` with `VITE_DEMO_MODE=true` and `VITE_BASE_PATH=/criptofolio/`, package the generated static output including `404.html`, and enforce least-privilege Pages permissions and deployment concurrency protection.
+
+#### Scenario: Automatic deployment on push to main
+- **GIVEN** commits are pushed to the `main` branch
+- **WHEN** `.github/workflows/pages.yml` runs
+- **THEN** it installs dependencies, builds `apps/frontend/` with `VITE_DEMO_MODE=true` and `VITE_BASE_PATH=/criptofolio/`, verifies `404.html` is included in the artifact, and deploys the artifact to GitHub Pages
+
+#### Scenario: Manual deployment via workflow_dispatch
+- **GIVEN** a maintainer manually triggers `.github/workflows/pages.yml` via `workflow_dispatch`
+- **WHEN** the workflow executes
+- **THEN** it executes the same static demo build and GitHub Pages deployment steps as a `main` push
+
+#### Scenario: Deployment concurrency protection
+- **GIVEN** a GitHub Pages deployment is already in progress when another trigger fires
+- **WHEN** GitHub Actions evaluates the workflow concurrency group
+- **THEN** concurrent deployments are queued rather than canceling an active publish in progress
+
+#### Scenario: Build failure blocks deployment
+- **GIVEN** the frontend static demo build fails with a non-zero exit status
+- **WHEN** the build job completes
+- **THEN** the deployment job MUST NOT execute
+- **AND** the previously published GitHub Pages deployment remains unchanged

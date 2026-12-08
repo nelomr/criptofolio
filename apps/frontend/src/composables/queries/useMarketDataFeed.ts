@@ -1,7 +1,7 @@
-import { ref, onScopeDispose } from 'vue';
+import { ref, inject, onScopeDispose } from 'vue';
 import { useQuery } from '@pinia/colada';
 import type { AssetPrice, GlobalMarketMetrics } from '@criptofolio/shared-types';
-import { BffMarketDataAdapter } from '@/core/infrastructure/adapters/BffMarketDataAdapter';
+import { MARKET_DATA_PORT_KEY } from '@/core/injectionKeys';
 import { GetMarketDataUseCase } from '@/core/application/use-cases/GetMarketDataUseCase';
 
 // ── Global Singleton State ───────────────────────────────────────────────
@@ -11,10 +11,6 @@ const latestPrices = ref<Map<string, AssetPrice>>(new Map());
 let activeSubscribers = 0;
 let globalUnsubscribe: (() => void) | null = null;
 
-// Instantiate the use case (adapter is created inline — DI via function args in future)
-const adapter = new BffMarketDataAdapter();
-const useCase = new GetMarketDataUseCase(adapter);
-
 const onPrice = (price: AssetPrice) => {
   latestPrices.value = new Map(latestPrices.value).set(price.symbol, price);
 };
@@ -23,11 +19,21 @@ const onPrice = (price: AssetPrice) => {
  * useMarketDataFeed — Composable for real-time market data consumption.
  *
  * Architectural rules followed:
+ *  - Port via DI: `IMarketDataPort` is resolved through `MARKET_DATA_PORT_KEY`
+ *    (provided by the Composition Root); no concrete adapter is instantiated here.
  *  - Shared singleton state: `latestPrices` is a global ref to share SSE data.
  *  - Ref-counting: connection is closed only when 0 components are using it.
  *  - Server state: globalMetrics are handled via Pinia Colada (useQuery).
  */
 export function useMarketDataFeed() {
+  // Resolve the port before touching the ref-count so a missing provider fails
+  // loudly without leaking a phantom subscriber.
+  const marketDataPort = inject(MARKET_DATA_PORT_KEY, undefined);
+  if (!marketDataPort) {
+    throw new Error('[DI] MARKET_DATA_PORT_KEY not provided to Vue app context');
+  }
+  const useCase = new GetMarketDataUseCase(marketDataPort);
+
   activeSubscribers++;
 
   if (activeSubscribers === 1 && !globalUnsubscribe) {

@@ -2,12 +2,39 @@ import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
+import { copyFileSync, existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import type { Plugin } from 'vite'
 
 import { compression } from 'vite-plugin-compression2'
 import { ViteImageOptimizer } from 'vite-plugin-image-optimizer'
 
+/**
+ * Static demo SPA fallback: GitHub Pages serves `404.html` for unknown paths,
+ * so a byte-identical copy of `index.html` lets Vue Router resolve deep links
+ * (path, `?query`, `#hash`) without any redirect script. Demo builds only.
+ */
+function spaFallback404(): Plugin {
+  let outDir = 'dist'
+  return {
+    name: 'criptofolio:spa-fallback-404',
+    apply: 'build',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir)
+    },
+    closeBundle() {
+      if (process.env.VITE_DEMO_MODE === 'true') {
+        const index = resolve(outDir, 'index.html')
+        if (existsSync(index)) copyFileSync(index, resolve(outDir, '404.html'))
+      }
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
+  // Subpath hosting (e.g. GitHub Pages under /criptofolio/); defaults to root.
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [
     vue(),
     tailwindcss(),
@@ -21,6 +48,7 @@ export default defineConfig({
         multipass: true,
       },
     }),
+    spaFallback404(),
   ],
   test: {
     name: '@criptofolio/frontend',

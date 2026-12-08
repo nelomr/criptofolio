@@ -846,4 +846,11 @@ export const en: I18nDictionary = {
   "settings.advisor.limits.failed": "The limits could not be saved. Your edits are kept, fix them and try again.",
   "settings.advisor.limits.error.whole_number": "Enter a positive whole number.",
   "settings.advisor.limits.error.max": "At most {max}.",
+  "demo.badge": "DEMO",
+  "demo.status.simulatedFeed": "Simulated feed",
+  "demo.actions.reset": "Reset Demo",
+  "demo.actions.resetTitle": "Reset synthetic demo data",
+  "demo.notice.resetComplete": "Demo data restored to its initial synthetic snapshot.",
+  "demo.notice.externalSync": "External wallet and exchange sync is disabled in the static demo.",
+  "demo.notice.vaultSimulated": "Demo mode: credentials are simulated in memory and never persisted or validated externally.",
 };

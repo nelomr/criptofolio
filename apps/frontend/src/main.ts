@@ -8,14 +8,19 @@ import router from './router'
 import { setupDependencyInjection } from '@/core/infrastructure/di'
 
 // --- Bootstrap ---
-const app = createApp(App)
-const pinia = createPinia()
+async function bootstrap(): Promise<void> {
+  const app = createApp(App)
+  const pinia = createPinia()
 
-app.use(pinia)
-app.use(PiniaColada)
-app.use(router)
+  app.use(pinia)
+  app.use(PiniaColada)
+  app.use(router)
 
-// Initialize Composition Root (Dependency Injection)
-setupDependencyInjection(app, pinia)
+  // Initialize Composition Root (Dependency Injection).
+  // Async because demo builds lazily import their in-memory adapters.
+  await setupDependencyInjection(app, pinia)
 
-app.mount('#app')
+  app.mount('#app')
+}
+
+void bootstrap()

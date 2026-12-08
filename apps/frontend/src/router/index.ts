@@ -18,6 +18,14 @@ const router = createRouter({
       name: 'settings',
       component: () => import('@/views/Settings/SettingsView.vue'),
     },
+    {
+      // SPA fallback (GitHub Pages serves 404.html = index.html for deep links).
+      // Static, in-app target: unknown paths — including protocol-relative
+      // ones such as `//evil.com` — land on the portfolio. Explicit empty params
+      // avoid leaking `pathMatch` into the named target; query/hash are kept.
+      path: '/:pathMatch(.*)*',
+      redirect: { name: 'portfolio', params: {} },
+    },
   ],
 })
 

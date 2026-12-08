@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { createPinia } from "pinia";
+import { PiniaColada, useQueryCache } from "@pinia/colada";
+import { toast } from "vue-sonner";
 import AppSidebar from "../AppSidebar.vue";
 import WorkspaceHeader from "../WorkspaceHeader.vue";
 import appSidebarSource from "../AppSidebar.vue?raw";
@@ -8,11 +11,20 @@ import workspaceHeaderSource from "../WorkspaceHeader.vue?raw";
 import { en } from "@/i18n/dictionaries/en";
 import { useAdvisorPanel } from "@/composables/useAdvisorPanel";
 import { countBrandUses } from "@/__tests__/brand-budget.spec";
+import { DEMO_CONTROL_KEY, type DemoControl } from "@/core/injectionKeys";
 
 vi.mock("@/composables/useI18n", () => ({
   useI18n: () => ({
     t: (key: string) => en[key] ?? key,
   }),
+}));
+
+vi.mock("vue-sonner", () => ({
+  toast: {
+    info: vi.fn(),
+    success: vi.fn(),
+    error: vi.fn(),
+  },
 }));
 
 const STORAGE_KEY = "criptofolio.sidebar.collapsed";
@@ -37,7 +49,14 @@ function createMemoryStorage(): Storage {
 
 let memoryStorage: Storage;
 
-async function mountSidebar(initialPath = "/") {
+async function mountSidebar(
+  initialPath = "/",
+  options: {
+    demoControl?: DemoControl;
+    mobileOpen?: boolean;
+    withQueryCache?: boolean;
+  } = {},
+) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -50,11 +69,23 @@ async function mountSidebar(initialPath = "/") {
   await router.push(initialPath);
   await router.isReady();
 
-  return mount(AppSidebar, {
-    global: {
-      plugins: [router],
-    },
-  });
+  const pinia = options.withQueryCache ? createPinia() : null;
+  const plugins = pinia ? [router, pinia, PiniaColada] : [router];
+  const provide = options.demoControl
+    ? { [DEMO_CONTROL_KEY as symbol]: options.demoControl }
+    : undefined;
+
+  return {
+    wrapper: mount(AppSidebar, {
+      attachTo: options.mobileOpen ? document.body : undefined,
+      props: options.mobileOpen !== undefined ? { mobileOpen: options.mobileOpen } : undefined,
+      global: {
+        plugins,
+        provide,
+      },
+    }),
+    pinia,
+  };
 }
 
 describe("AppSidebar", () => {
@@ -70,10 +101,11 @@ describe("AppSidebar", () => {
   afterEach(() => {
     useAdvisorPanel().close();
     memoryStorage.clear();
+    vi.clearAllMocks();
   });
 
   it("renders expanded (w-64) by default with nested quick-jump links", async () => {
-    const wrapper = await mountSidebar("/");
+    const { wrapper } = await mountSidebar("/");
     const sidebar = wrapper.find('[data-testid="app-sidebar"]');
 
     expect(sidebar.exists()).toBe(true);
@@ -116,7 +148,7 @@ describe("AppSidebar", () => {
   });
 
   it("toggles between expanded (w-64) and collapsed icon rail (w-16) and persists to localStorage", async () => {
-    const wrapper = await mountSidebar("/");
+    const { wrapper } = await mountSidebar("/");
     const sidebar = wrapper.find('[data-testid="app-sidebar"]');
     const toggleBtn = wrapper.find('[data-testid="sidebar-collapse-toggle"]');
 
@@ -147,7 +179,7 @@ describe("AppSidebar", () => {
 
   it("hydrates collapsed state from localStorage on mount", async () => {
     window.localStorage.setItem(STORAGE_KEY, "true");
-    const wrapper = await mountSidebar("/tax?tab=report");
+    const { wrapper } = await mountSidebar("/tax?tab=report");
     const sidebar = wrapper.find('[data-testid="app-sidebar"]');
 
     expect(sidebar.attributes("data-collapsed")).toBe("true");
@@ -155,7 +187,7 @@ describe("AppSidebar", () => {
   });
 
   it("highlights the active nested sub-link matching route query or hash", async () => {
-    const taxWrapper = await mountSidebar("/tax?tab=ledgers&market=futures");
+    const { wrapper: taxWrapper } = await mountSidebar("/tax?tab=ledgers&market=futures");
     expect(
       taxWrapper.find('[data-testid="subnav-tax-derivatives"]').classes(),
     ).toContain("bg-brand-soft");
@@ -163,14 +195,14 @@ describe("AppSidebar", () => {
       taxWrapper.find('[data-testid="subnav-tax-spot"]').classes(),
     ).not.toContain("bg-brand-soft");
 
-    const settingsWrapper = await mountSidebar("/settings#vault-credentials");
+    const { wrapper: settingsWrapper } = await mountSidebar("/settings#vault-credentials");
     expect(
       settingsWrapper.find('[data-testid="subnav-settings-vault"]').classes(),
     ).toContain("bg-brand-soft");
   });
 
   it("opens and toggles the AI Advisor panel from the sidebar footer trigger", async () => {
-    const wrapper = await mountSidebar("/");
+    const { wrapper } = await mountSidebar("/");
     const trigger = wrapper.find('[data-testid="advisor-trigger"]');
 
     expect(trigger.exists()).toBe(true);
@@ -186,6 +218,114 @@ describe("AppSidebar", () => {
   it("spends zero resting saturated brand utilities in layout chrome", () => {
     expect(countBrandUses(appSidebarSource)).toBe(0);
     expect(countBrandUses(workspaceHeaderSource)).toBe(0);
+  });
+
+  it("hides demo badge and reset controls when DEMO_CONTROL_KEY is not provided", async () => {
+    const { wrapper } = await mountSidebar("/");
+    const sidebar = wrapper.find('[data-testid="app-sidebar"]');
+
+    expect(sidebar.find('[data-testid="demo-badge"]').exists()).toBe(false);
+    expect(sidebar.find('[data-testid="demo-reset-button"]').exists()).toBe(false);
+    expect(sidebar.text()).toContain(en["sidebar.live_tag"]);
+    expect(sidebar.text()).toContain(en["market.stream.connected"]);
+  });
+
+  it("renders semantic DEMO badge, simulated feed status, and Reset Demo control in expanded desktop mode", async () => {
+    const reset = vi.fn();
+    const { wrapper, pinia } = await mountSidebar("/", {
+      demoControl: { isDemo: true, reset },
+      withQueryCache: true,
+    });
+    const sidebar = wrapper.find('[data-testid="app-sidebar"]');
+
+    const demoBadge = sidebar.find('[data-testid="demo-badge"]');
+    expect(demoBadge.exists()).toBe(true);
+    expect(demoBadge.text()).toBe(en["demo.badge"]);
+    expect(demoBadge.classes()).toContain("bg-warning-soft");
+    expect(demoBadge.classes()).toContain("text-warning");
+    expect(sidebar.text()).not.toContain(en["sidebar.live_tag"]);
+    expect(sidebar.text()).toContain(en["demo.status.simulatedFeed"]);
+
+    const resetBtn = sidebar.find('[data-testid="demo-reset-button"]');
+    expect(resetBtn.exists()).toBe(true);
+    expect(resetBtn.text()).toContain(en["demo.actions.reset"]);
+    expect(resetBtn.attributes("aria-label")).toBe(en["demo.actions.resetTitle"]);
+
+    const queryCache = useQueryCache(pinia!);
+    const invalidateSpy = vi.spyOn(queryCache, "invalidateQueries");
+
+    await resetBtn.trigger("click");
+
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith(en["demo.notice.resetComplete"]);
+  });
+
+  it("renders semantic DEMO badge and accessible Reset Demo icon button in collapsed desktop rail (w-16)", async () => {
+    window.localStorage.setItem(STORAGE_KEY, "true");
+    const reset = vi.fn();
+    const { wrapper, pinia } = await mountSidebar("/", {
+      demoControl: { isDemo: true, reset },
+      withQueryCache: true,
+    });
+    const sidebar = wrapper.find('[data-testid="app-sidebar"]');
+
+    expect(sidebar.attributes("data-collapsed")).toBe("true");
+
+    const demoBadge = sidebar.find('[data-testid="demo-badge"]');
+    expect(demoBadge.exists()).toBe(true);
+    expect(demoBadge.text()).toBe(en["demo.badge"]);
+    expect(demoBadge.classes()).toContain("bg-warning-soft");
+    expect(demoBadge.classes()).toContain("text-warning");
+
+    const resetBtn = sidebar.find('[data-testid="demo-reset-button"]');
+    expect(resetBtn.exists()).toBe(true);
+    expect(resetBtn.attributes("title")).toBe(en["demo.actions.resetTitle"]);
+    expect(resetBtn.attributes("aria-label")).toBe(en["demo.actions.resetTitle"]);
+
+    const queryCache = useQueryCache(pinia!);
+    const invalidateSpy = vi.spyOn(queryCache, "invalidateQueries");
+
+    await resetBtn.trigger("click");
+
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith(en["demo.notice.resetComplete"]);
+  });
+
+  it("renders DEMO badge and Reset Demo button inside the mobile sheet drawer", async () => {
+    const reset = vi.fn();
+    const { wrapper, pinia } = await mountSidebar("/", {
+      demoControl: { isDemo: true, reset },
+      mobileOpen: true,
+      withQueryCache: true,
+    });
+
+    try {
+      const mobileBadge = document.body.querySelector('[data-testid="mobile-demo-badge"]');
+      const mobileResetBtn = document.body.querySelector<HTMLButtonElement>(
+        '[data-testid="mobile-demo-reset-button"]',
+      );
+
+      expect(mobileBadge).not.toBeNull();
+      expect(mobileBadge?.textContent?.trim()).toBe(en["demo.badge"]);
+      expect(mobileBadge?.classList.contains("bg-warning-soft")).toBe(true);
+      expect(mobileBadge?.classList.contains("text-warning")).toBe(true);
+
+      expect(mobileResetBtn).not.toBeNull();
+      expect(mobileResetBtn?.getAttribute("aria-label")).toBe(en["demo.actions.resetTitle"]);
+
+      const queryCache = useQueryCache(pinia!);
+      const invalidateSpy = vi.spyOn(queryCache, "invalidateQueries");
+
+      mobileResetBtn?.click();
+
+      expect(reset).toHaveBeenCalledTimes(1);
+      expect(invalidateSpy).toHaveBeenCalledTimes(1);
+      expect(toast.info).toHaveBeenCalledWith(en["demo.notice.resetComplete"]);
+    } finally {
+      wrapper.unmount();
+    }
   });
 });
 

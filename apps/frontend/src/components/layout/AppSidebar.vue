@@ -12,12 +12,15 @@
 
 import { computed, inject, ref } from "vue";
 import { useRoute } from "vue-router";
+import { useQueryCache } from "@pinia/colada";
+import { toast } from "vue-sonner";
 import {
   Coins,
   Landmark,
   PanelLeftClose,
   PanelLeftOpen,
   PieChart,
+  RotateCcw,
   Settings,
   Sparkles,
   X,
@@ -32,7 +35,7 @@ import {
 import { useI18n } from "@/composables/useI18n";
 import { useAdvisorPanel } from "@/composables/useAdvisorPanel";
 import { useBaseCurrencyQuery } from "@/composables/queries/useSettingsQueries";
-import { SETTINGS_PORT_KEY } from "@/core/injectionKeys";
+import { DEMO_CONTROL_KEY, SETTINGS_PORT_KEY } from "@/core/injectionKeys";
 
 const STORAGE_KEY = "criptofolio.sidebar.collapsed";
 
@@ -73,6 +76,28 @@ function toggleCollapsed(): void {
 const hasSettingsPort = Boolean(inject(SETTINGS_PORT_KEY, null));
 const baseCurrencyQuery = hasSettingsPort ? useBaseCurrencyQuery() : null;
 const displayCurrency = computed(() => baseCurrencyQuery?.data.value ?? "EUR");
+
+// Optional demo control — only provided when VITE_DEMO_MODE === 'true'
+const demoControl = inject(DEMO_CONTROL_KEY, null);
+const isDemoMode = computed(() => Boolean(demoControl?.isDemo));
+let queryCache: ReturnType<typeof useQueryCache> | null = null;
+if (demoControl?.isDemo) {
+  try {
+    queryCache = useQueryCache();
+  } catch {
+    queryCache = null;
+  }
+}
+
+function handleResetDemo(closeDrawer = false): void {
+  if (!demoControl?.isDemo) return;
+  demoControl.reset();
+  void queryCache?.invalidateQueries();
+  toast.info(t("demo.notice.resetComplete"));
+  if (closeDrawer) {
+    closeMobile();
+  }
+}
 
 // Active route & nested sub-link matching
 const isPortfolioActive = computed(() => route.path === "/");
@@ -180,13 +205,19 @@ function openAdvisorFromMobile(event: Event): void {
         </button>
       </div>
 
-      <!-- Institutional Ledger Live Pill (Expanded only) -->
+      <!-- Institutional Ledger Live / Demo Pill (Expanded only) -->
       <div
         v-if="!isCollapsed"
         class="mt-2.5 flex items-center justify-between gap-2 rounded-sm border border-border-soft bg-surface px-2.5 py-1.5 shadow-soft"
       >
         <div class="flex min-w-0 items-center gap-2">
           <span
+            v-if="isDemoMode"
+            class="h-2 w-2 shrink-0 rounded-full bg-warning"
+            aria-hidden="true"
+          />
+          <span
+            v-else
             class="h-2 w-2 shrink-0 rounded-full bg-profit shadow-[0_0_0_3px_var(--color-profit-soft)] motion-safe:animate-pulse"
             aria-hidden="true"
           />
@@ -197,6 +228,14 @@ function openAdvisorFromMobile(event: Event): void {
           </span>
         </div>
         <span
+          v-if="isDemoMode"
+          data-testid="demo-badge"
+          class="shrink-0 rounded-sm bg-warning-soft px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-widest text-warning"
+        >
+          {{ t("demo.badge") }}
+        </span>
+        <span
+          v-else
           class="shrink-0 font-mono text-[9px] font-semibold uppercase tracking-wider text-profit"
         >
           {{ t("sidebar.live_tag") }}
@@ -505,6 +544,43 @@ function openAdvisorFromMobile(event: Event): void {
         <Sparkles class="h-4 w-4" />
       </button>
 
+      <!-- Demo Reset Control (only in demo mode) -->
+      <button
+        v-if="isDemoMode && !isCollapsed"
+        type="button"
+        data-testid="demo-reset-button"
+        :title="t('demo.actions.resetTitle')"
+        :aria-label="t('demo.actions.resetTitle')"
+        class="w-full flex items-center justify-center gap-2 rounded-md border border-border-soft bg-surface px-2.5 py-1.5 text-xs font-medium text-fg-2 hover:bg-surface-3 hover:text-fg transition-colors cursor-pointer"
+        @click="handleResetDemo()"
+      >
+        <RotateCcw class="h-3.5 w-3.5 shrink-0" />
+        <span class="truncate">{{ t("demo.actions.reset") }}</span>
+      </button>
+
+      <div
+        v-else-if="isDemoMode && isCollapsed"
+        class="flex flex-col items-center gap-1.5"
+      >
+        <span
+          data-testid="demo-badge"
+          :title="t('demo.status.simulatedFeed')"
+          class="rounded-sm bg-warning-soft px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-warning"
+        >
+          {{ t("demo.badge") }}
+        </span>
+        <button
+          type="button"
+          data-testid="demo-reset-button"
+          :title="t('demo.actions.resetTitle')"
+          :aria-label="t('demo.actions.resetTitle')"
+          class="flex h-9 w-9 items-center justify-center rounded-md border border-border-soft bg-surface text-muted hover:bg-surface-3 hover:text-fg transition-colors cursor-pointer"
+          @click="handleResetDemo()"
+        >
+          <RotateCcw class="h-4 w-4" />
+        </button>
+      </div>
+
       <!-- Currency & Market Stream Status Strip -->
       <div
         v-if="!isCollapsed"
@@ -520,13 +596,20 @@ function openAdvisorFromMobile(event: Event): void {
         </RouterLink>
         <span
           class="inline-flex items-center gap-1.5 font-mono text-[10px] text-muted"
-          :title="t('sidebar.stream.label')"
+          :title="isDemoMode ? t('demo.status.simulatedFeed') : t('sidebar.stream.label')"
         >
           <span
-            class="h-1.5 w-1.5 rounded-full bg-profit"
+            :class="[
+              'h-1.5 w-1.5 rounded-full',
+              isDemoMode ? 'bg-warning' : 'bg-profit',
+            ]"
             aria-hidden="true"
           />
-          <span>{{ t("market.stream.connected") }}</span>
+          <span>{{
+            isDemoMode
+              ? t("demo.status.simulatedFeed")
+              : t("market.stream.connected")
+          }}</span>
         </span>
       </div>
 
@@ -534,11 +617,14 @@ function openAdvisorFromMobile(event: Event): void {
       <RouterLink
         v-else
         to="/settings#settings-locale"
-        :title="`${t('settings.currency.title')}: ${displayCurrency} · ${t('market.stream.connected')}`"
+        :title="`${t('settings.currency.title')}: ${displayCurrency} · ${isDemoMode ? t('demo.status.simulatedFeed') : t('market.stream.connected')}`"
         class="flex flex-col items-center gap-1 rounded-sm px-1.5 py-1 hover:bg-surface-3 transition-colors"
       >
         <span
-          class="h-1.5 w-1.5 rounded-full bg-profit"
+          :class="[
+            'h-1.5 w-1.5 rounded-full',
+            isDemoMode ? 'bg-warning' : 'bg-profit',
+          ]"
           aria-hidden="true"
         />
         <span class="font-mono text-[9.5px] font-semibold tabular-nums text-muted">
@@ -574,6 +660,13 @@ function openAdvisorFromMobile(event: Event): void {
             />
             <span class="font-sans text-[15px] font-semibold tracking-tight text-fg">
               {{ t("dashboard.title") }}
+            </span>
+            <span
+              v-if="isDemoMode"
+              data-testid="mobile-demo-badge"
+              class="rounded-sm bg-warning-soft px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-widest text-warning"
+            >
+              {{ t("demo.badge") }}
             </span>
           </RouterLink>
           <button
@@ -794,6 +887,19 @@ function openAdvisorFromMobile(event: Event): void {
             </div>
           </button>
 
+          <button
+            v-if="isDemoMode"
+            type="button"
+            data-testid="mobile-demo-reset-button"
+            :title="t('demo.actions.resetTitle')"
+            :aria-label="t('demo.actions.resetTitle')"
+            class="w-full flex items-center justify-center gap-2 rounded-md border border-border-soft bg-surface px-2.5 py-1.5 text-xs font-medium text-fg-2 hover:bg-surface-3 hover:text-fg transition-colors cursor-pointer"
+            @click="handleResetDemo(true)"
+          >
+            <RotateCcw class="h-3.5 w-3.5 shrink-0" />
+            <span class="truncate">{{ t("demo.actions.reset") }}</span>
+          </button>
+
           <div
             class="flex items-center justify-between border-t border-border-soft px-2 pt-2 text-[11px] text-muted"
           >
@@ -801,8 +907,18 @@ function openAdvisorFromMobile(event: Event): void {
               displayCurrency
             }}</span>
             <span class="inline-flex items-center gap-1.5 font-mono text-[10px]">
-              <span class="h-1.5 w-1.5 rounded-full bg-profit" aria-hidden="true" />
-              <span>{{ t("market.stream.connected") }}</span>
+              <span
+                :class="[
+                  'h-1.5 w-1.5 rounded-full',
+                  isDemoMode ? 'bg-warning' : 'bg-profit',
+                ]"
+                aria-hidden="true"
+              />
+              <span>{{
+                isDemoMode
+                  ? t("demo.status.simulatedFeed")
+                  : t("market.stream.connected")
+              }}</span>
             </span>
           </div>
         </div>

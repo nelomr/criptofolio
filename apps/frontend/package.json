@@ -15,6 +15,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
+    "build:demo": "VITE_DEMO_MODE=true VITE_BASE_PATH=${VITE_BASE_PATH:-/criptofolio/} vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

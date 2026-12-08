@@ -64,3 +64,25 @@ The system SHALL use the local SVG files located in the `assets/crypto` director
 #### Scenario: Displaying an asset icon
 - **WHEN** a cryptocurrency or exchange needs to be represented visually in the UI
 - **THEN** the corresponding SVG from the `assets/crypto` folder is loaded and displayed
+### Requirement: Demo Mode Indicator and Reset Control
+When `VITE_DEMO_MODE=true`, the sidebar shell (`AppSidebar.vue`) MUST display a localized `DEMO` indicator badge styled exclusively with semantic soft tokens (`bg-warning-soft` or `bg-info-soft`) spending zero saturated `--brand` tokens, and MUST provide an accessible "Reset Demo" control across desktop (expanded and collapsed) and mobile layouts. When `VITE_DEMO_MODE` is not `'true'`, neither the `DEMO` badge nor the "Reset Demo" control SHALL be rendered.
+
+#### Scenario: Demo badge and reset control render in demo mode
+- **GIVEN** the application runs with `VITE_DEMO_MODE=true`
+- **WHEN** `AppSidebar.vue` renders in desktop expanded, desktop collapsed, or mobile slide-over sheet layouts
+- **THEN** a localized `DEMO` badge using `bg-warning-soft` or `bg-info-soft` and an accessible "Reset Demo" button are displayed
+
+#### Scenario: Brand budget compliance
+- **GIVEN** the `DEMO` badge and "Reset Demo" control are rendered in `AppSidebar.vue`
+- **WHEN** automated brand-budget checks inspect the component
+- **THEN** the demo controls consume zero saturated `--brand` utility classes
+
+#### Scenario: Triggering Reset Demo from the sidebar
+- **GIVEN** demo mode is active with modified in-session data
+- **WHEN** the visitor activates the "Reset Demo" control in the sidebar
+- **THEN** the demo session resets to baseline synthetic fixtures, active queries refresh, and a localized confirmation notice is presented
+
+#### Scenario: Demo controls absent in non-demo environments
+- **GIVEN** the application runs with `VITE_DEMO_MODE` unset or not equal to `'true'`
+- **WHEN** `AppSidebar.vue` renders across desktop and mobile viewports
+- **THEN** neither the `DEMO` badge nor the "Reset Demo" control is present in the rendered DOM

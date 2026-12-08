@@ -856,4 +856,11 @@ export const es: I18nDictionary = {
   "settings.advisor.limits.failed": "No se pudieron guardar los límites. Tus cambios se conservan: corrígelos e inténtalo de nuevo.",
   "settings.advisor.limits.error.whole_number": "Introduce un número entero positivo.",
   "settings.advisor.limits.error.max": "Como máximo {max}.",
+  "demo.badge": "DEMO",
+  "demo.status.simulatedFeed": "Feed simulado",
+  "demo.actions.reset": "Reiniciar Demo",
+  "demo.actions.resetTitle": "Reiniciar datos sintéticos de la demo",
+  "demo.notice.resetComplete": "Los datos de la demo se han restaurado al estado sintético inicial.",
+  "demo.notice.externalSync": "La sincronización externa de wallets y exchanges está desactivada en la demo estática.",
+  "demo.notice.vaultSimulated": "Modo demo: las credenciales se simulan en memoria y nunca se guardan ni se validan externamente.",
 };
