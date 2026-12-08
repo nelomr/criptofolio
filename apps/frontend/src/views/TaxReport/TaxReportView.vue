@@ -12,7 +12,7 @@ import EditSpotTransactionDialog from "./components/EditSpotTransactionDialog.vu
 import TaxDerivativesTable from "./components/TaxDerivativesTable.vue";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataIngestionWizard } from "@/modules/data-ingestion";
-import { BookText, FileText, MessageSquare } from "lucide-vue-next";
+import { BookText, FileText } from "lucide-vue-next";
 import IntegrityCard from "./components/IntegrityCard.vue";
 import PendingValuesReview from "./components/PendingValuesReview.vue";
 import { useTaxReportPort } from "./composables/useTaxReportPort";
@@ -24,12 +24,12 @@ import { useSelectableAccountsQuery } from "@/composables/queries/useSettingsQue
 import { useI18n } from "@/composables/useI18n";
 import type { AccountId, TransactionIdHash } from "@/core/domain/models/BrandedTypes";
 
-type TaxTab = "ledgers" | "report" | "chat";
+type TaxTab = "ledgers" | "report";
 type MarketTab = "spot" | "futures";
 
 function parseTaxTab(value: unknown): TaxTab {
   const raw = Array.isArray(value) ? value[0] : value;
-  if (raw === "report" || raw === "chat" || raw === "ledgers") {
+  if (raw === "report" || raw === "ledgers") {
     return raw;
   }
   return "ledgers";
@@ -240,12 +240,6 @@ function handleMarketChange(value: string | number) {
                 {{ t("tax.tabs.report") }}
               </div>
             </TabsTrigger>
-            <TabsTrigger value="chat" class="cursor-pointer">
-              <div class="flex items-center gap-2">
-                <MessageSquare class="w-4 h-4" />
-                {{ t("tax.tabs.chat") }}
-              </div>
-            </TabsTrigger>
           </TabsList>
         </div>
 
@@ -325,15 +319,6 @@ function handleMarketChange(value: string | number) {
         <TabsContent value="report" class="space-y-4 mt-0">
           <!-- Fiscal audit controls + FIFO traceability table -->
           <TaxReportTab />
-        </TabsContent>
-
-        <TabsContent value="chat" class="space-y-4 mt-0">
-          <!-- Placeholder for chat -->
-          <div
-            class="h-64 rounded-xl border border-border-soft bg-surface-2 flex items-center justify-center text-muted"
-          >
-            {{ t("tax.tabs.chat_dev") }}
-          </div>
         </TabsContent>
       </Tabs>
     </div>

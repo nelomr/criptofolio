@@ -230,7 +230,7 @@ describe("AppSidebar", () => {
     expect(sidebar.text()).toContain(en["market.stream.connected"]);
   });
 
-  it("renders semantic DEMO badge, simulated feed status, and Reset Demo control in expanded desktop mode", async () => {
+  it("hides Institutional Ledger pill and warning dot while rendering simulated feed text and Reset Demo control in expanded desktop mode", async () => {
     const reset = vi.fn();
     const { wrapper, pinia } = await mountSidebar("/", {
       demoControl: { isDemo: true, reset },
@@ -238,12 +238,10 @@ describe("AppSidebar", () => {
     });
     const sidebar = wrapper.find('[data-testid="app-sidebar"]');
 
-    const demoBadge = sidebar.find('[data-testid="demo-badge"]');
-    expect(demoBadge.exists()).toBe(true);
-    expect(demoBadge.text()).toBe(en["demo.badge"]);
-    expect(demoBadge.classes()).toContain("bg-warning-soft");
-    expect(demoBadge.classes()).toContain("text-warning");
+    expect(sidebar.text()).not.toContain(en["sidebar.workspace_badge"]);
     expect(sidebar.text()).not.toContain(en["sidebar.live_tag"]);
+    expect(sidebar.find('[data-testid="demo-badge"]').exists()).toBe(false);
+    expect(sidebar.find(".bg-warning").exists()).toBe(false);
     expect(sidebar.text()).toContain(en["demo.status.simulatedFeed"]);
 
     const resetBtn = sidebar.find('[data-testid="demo-reset-button"]');
@@ -261,7 +259,7 @@ describe("AppSidebar", () => {
     expect(toast.info).toHaveBeenCalledWith(en["demo.notice.resetComplete"]);
   });
 
-  it("renders semantic DEMO badge and accessible Reset Demo icon button in collapsed desktop rail (w-16)", async () => {
+  it("renders semantic DEMO badge and accessible Reset Demo icon button without warning dot in collapsed desktop rail (w-16)", async () => {
     window.localStorage.setItem(STORAGE_KEY, "true");
     const reset = vi.fn();
     const { wrapper, pinia } = await mountSidebar("/", {
@@ -271,6 +269,7 @@ describe("AppSidebar", () => {
     const sidebar = wrapper.find('[data-testid="app-sidebar"]');
 
     expect(sidebar.attributes("data-collapsed")).toBe("true");
+    expect(sidebar.find(".bg-warning").exists()).toBe(false);
 
     const demoBadge = sidebar.find('[data-testid="demo-badge"]');
     expect(demoBadge.exists()).toBe(true);
@@ -293,7 +292,7 @@ describe("AppSidebar", () => {
     expect(toast.info).toHaveBeenCalledWith(en["demo.notice.resetComplete"]);
   });
 
-  it("renders DEMO badge and Reset Demo button inside the mobile sheet drawer", async () => {
+  it("renders DEMO badge, simulated feed text without warning dot, and Reset Demo button inside the mobile sheet drawer", async () => {
     const reset = vi.fn();
     const { wrapper, pinia } = await mountSidebar("/", {
       demoControl: { isDemo: true, reset },
@@ -311,6 +310,8 @@ describe("AppSidebar", () => {
       expect(mobileBadge?.textContent?.trim()).toBe(en["demo.badge"]);
       expect(mobileBadge?.classList.contains("bg-warning-soft")).toBe(true);
       expect(mobileBadge?.classList.contains("text-warning")).toBe(true);
+      expect(document.body.textContent).toContain(en["demo.status.simulatedFeed"]);
+      expect(document.body.querySelector(".bg-warning")).toBeNull();
 
       expect(mobileResetBtn).not.toBeNull();
       expect(mobileResetBtn?.getAttribute("aria-label")).toBe(en["demo.actions.resetTitle"]);

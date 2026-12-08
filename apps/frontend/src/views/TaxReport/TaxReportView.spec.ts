@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest'
-import { ref } from 'vue'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { reactive, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import TaxReportView from './TaxReportView.vue'
 import TaxReportHeader from './components/TaxReportHeader.vue'
@@ -7,6 +7,19 @@ import TaxReportSummaryCards from './components/TaxReportSummaryCards.vue'
 import IntegrityCard from './components/IntegrityCard.vue'
 import PendingValuesReview from './components/PendingValuesReview.vue'
 import EditSpotTransactionDialog from './components/EditSpotTransactionDialog.vue'
+import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs'
+
+const mockRoute = reactive<{ query: Record<string, string | undefined> }>({ query: {} })
+const mockRouter = { replace: vi.fn() }
+
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return {
+    ...actual,
+    useRoute: () => mockRoute,
+    useRouter: () => mockRouter,
+  }
+})
 
 
 // Mock the composable
@@ -101,6 +114,11 @@ vi.mock('@/composables/queries/usePortfolioQueries', async () => {
 })
 
 describe('TaxReportView.vue', () => {
+  beforeEach(() => {
+    mockRoute.query = {}
+    mockRouter.replace.mockClear()
+  })
+
   it('renders all dumb components', () => {
     const wrapper = mount(TaxReportView, {
       global: {
@@ -128,12 +146,37 @@ describe('TaxReportView.vue', () => {
     ])
   })
 
-  it('renders Tabs navigation', () => {
+  it('renders only ledgers and report primary tabs without the legacy chat tab', () => {
     const wrapper = mount(TaxReportView)
     const content = wrapper.text()
     expect(content).toContain('tax.tabs.ledgers')
     expect(content).toContain('tax.tabs.report')
-    expect(content).toContain('tax.tabs.chat')
+    expect(content).not.toContain('tax.tabs.chat')
+    expect(content).not.toContain('tax.tabs.chat_dev')
+
+    const triggerValues = wrapper
+      .findAllComponents(TabsTrigger)
+      .map((trigger) => trigger.props('value'))
+    expect(triggerValues).toContain('ledgers')
+    expect(triggerValues).toContain('report')
+    expect(triggerValues).not.toContain('chat')
+
+    const contentValues = wrapper
+      .findAllComponents(TabsContent)
+      .map((panel) => panel.props('value'))
+    expect(contentValues).toContain('ledgers')
+    expect(contentValues).toContain('report')
+    expect(contentValues).not.toContain('chat')
+  })
+
+  it('defaults ?tab=chat query param to ledgers', () => {
+    mockRoute.query = { tab: 'chat' }
+    const wrapper = mount(TaxReportView, {
+      global: { stubs: { TaxReportHeader: true, TaxReportSummaryCards: true } },
+    })
+
+    const primaryTabs = wrapper.findAllComponents(Tabs)[0]
+    expect(primaryTabs?.props('modelValue')).toBe('ledgers')
   })
 
   it("opening a row from the pending-review panel opens the shared edit dialog with price_fiat pre-focused, instead of declaring a price itself", async () => {

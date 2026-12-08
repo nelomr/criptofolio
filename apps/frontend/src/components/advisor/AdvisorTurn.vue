@@ -14,7 +14,7 @@ const emit = defineEmits<{ retry: []; rephrase: [message: string]; navigate: [pa
 </script>
 
 <template>
-  <article class="flex flex-col gap-2" data-testid="advisor-turn">
+  <article class="flex min-w-0 flex-col gap-2" data-testid="advisor-turn">
     <p class="ml-auto max-w-[85%] whitespace-pre-wrap rounded-xl bg-surface-3 px-3 py-2 text-sm text-fg">
       {{ turn.message }}
     </p>
@@ -24,7 +24,7 @@ const emit = defineEmits<{ retry: []; rephrase: [message: string]; navigate: [pa
     <div
       v-if="turn.answer !== '' || turn.outcome.kind === 'streaming'"
       data-testid="advisor-answer"
-      class="text-sm text-fg"
+      class="min-w-0 max-w-full text-sm text-fg"
     >
       <AdvisorMarkdown
         :source="turn.answer"

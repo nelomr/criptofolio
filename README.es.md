@@ -7,10 +7,13 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/nelomr/criptofolio/ci.yml?branch=main&style=flat-square&logo=github-actions&label=CI)](https://github.com/nelomr/criptofolio/actions/workflows/ci.yml)
 [![Changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-blue?style=flat-square)](./CHANGELOG.md)
 [![Docs](https://img.shields.io/badge/docs-criptofolio.criptonlabs.com-blue?style=flat-square&logo=readthedocs&logoColor=white)](https://criptofolio.criptonlabs.com/)
+[![Live Demo](https://img.shields.io/badge/demo-live_sandbox-00875a?style=flat-square&logo=githubpages&logoColor=white)](https://nelomr.github.io/criptofolio/)
 
 > 🌍 **Leer en:** [English](README.md) | [Español](README.es.md)
 
 > 📖 **Documentación oficial:** [criptofolio.criptonlabs.com](https://criptofolio.criptonlabs.com/)
+
+> 🚀 **Demo interactiva en vivo:** [nelomr.github.io/criptofolio](https://nelomr.github.io/criptofolio/) *(sandbox sintético 100 % en el navegador — sin instalación ni backend)*
 
 ![Criptofolio Banner](docs/assets/banner.png)
 

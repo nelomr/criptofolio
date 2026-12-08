@@ -26,6 +26,35 @@ describe('advisor markdown renderer', () => {
     expect(wrapper.find('strong').text()).toBe('Summary')
     expect(wrapper.findAll('li')).toHaveLength(2)
   })
+
+  it('wraps a 5-column GFM table in a horizontal scroll container and escapes HTML in cells', () => {
+    const tableMarkdown = [
+      '| Flag | Severity | Asset | Date | Impact |',
+      '| --- | --- | --- | --- | --- |',
+      '| Wash sale | High | `BTC` | `2025-11-14` | Potential disallowed loss <script>alert(1)</script> |',
+      '| Missing basis | Medium | `ETH` | `2025-12-01` | Requires manual cost review <img src=x onerror=alert(1)> |',
+    ].join('\n')
+
+    const wrapper = render(tableMarkdown)
+    const scrollWrapper = wrapper.find('div.overflow-x-auto')
+    expect(scrollWrapper.exists()).toBe(true)
+
+    const table = scrollWrapper.find('table')
+    expect(table.exists()).toBe(true)
+    expect(table.find('thead').exists()).toBe(true)
+    expect(table.find('tbody').exists()).toBe(true)
+    expect(table.findAll('thead th').map((th) => th.text())).toEqual([
+      'Flag',
+      'Severity',
+      'Asset',
+      'Date',
+      'Impact',
+    ])
+    expect(table.findAll('tbody tr')).toHaveLength(2)
+    expect(table.element.querySelectorAll('script, img')).toHaveLength(0)
+    expect(table.text()).toContain('<script>alert(1)</script>')
+    expect(table.text()).toContain('<img src=x onerror=alert(1)>')
+  })
 })
 
 describe('advisor markdown safety', () => {

@@ -205,19 +205,13 @@ function openAdvisorFromMobile(event: Event): void {
         </button>
       </div>
 
-      <!-- Institutional Ledger Live / Demo Pill (Expanded only) -->
+      <!-- Institutional Ledger Live Pill (Expanded non-demo only) -->
       <div
-        v-if="!isCollapsed"
+        v-if="!isCollapsed && !isDemoMode"
         class="mt-2.5 flex items-center justify-between gap-2 rounded-sm border border-border-soft bg-surface px-2.5 py-1.5 shadow-soft"
       >
         <div class="flex min-w-0 items-center gap-2">
           <span
-            v-if="isDemoMode"
-            class="h-2 w-2 shrink-0 rounded-full bg-warning"
-            aria-hidden="true"
-          />
-          <span
-            v-else
             class="h-2 w-2 shrink-0 rounded-full bg-profit shadow-[0_0_0_3px_var(--color-profit-soft)] motion-safe:animate-pulse"
             aria-hidden="true"
           />
@@ -228,14 +222,6 @@ function openAdvisorFromMobile(event: Event): void {
           </span>
         </div>
         <span
-          v-if="isDemoMode"
-          data-testid="demo-badge"
-          class="shrink-0 rounded-sm bg-warning-soft px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-widest text-warning"
-        >
-          {{ t("demo.badge") }}
-        </span>
-        <span
-          v-else
           class="shrink-0 font-mono text-[9px] font-semibold uppercase tracking-wider text-profit"
         >
           {{ t("sidebar.live_tag") }}
@@ -599,10 +585,8 @@ function openAdvisorFromMobile(event: Event): void {
           :title="isDemoMode ? t('demo.status.simulatedFeed') : t('sidebar.stream.label')"
         >
           <span
-            :class="[
-              'h-1.5 w-1.5 rounded-full',
-              isDemoMode ? 'bg-warning' : 'bg-profit',
-            ]"
+            v-if="!isDemoMode"
+            class="h-1.5 w-1.5 rounded-full bg-profit"
             aria-hidden="true"
           />
           <span>{{
@@ -621,10 +605,8 @@ function openAdvisorFromMobile(event: Event): void {
         class="flex flex-col items-center gap-1 rounded-sm px-1.5 py-1 hover:bg-surface-3 transition-colors"
       >
         <span
-          :class="[
-            'h-1.5 w-1.5 rounded-full',
-            isDemoMode ? 'bg-warning' : 'bg-profit',
-          ]"
+          v-if="!isDemoMode"
+          class="h-1.5 w-1.5 rounded-full bg-profit"
           aria-hidden="true"
         />
         <span class="font-mono text-[9.5px] font-semibold tabular-nums text-muted">
@@ -908,10 +890,8 @@ function openAdvisorFromMobile(event: Event): void {
             }}</span>
             <span class="inline-flex items-center gap-1.5 font-mono text-[10px]">
               <span
-                :class="[
-                  'h-1.5 w-1.5 rounded-full',
-                  isDemoMode ? 'bg-warning' : 'bg-profit',
-                ]"
+                v-if="!isDemoMode"
+                class="h-1.5 w-1.5 rounded-full bg-profit"
                 aria-hidden="true"
               />
               <span>{{

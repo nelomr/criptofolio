@@ -474,7 +474,6 @@ export const es: I18nDictionary = {
 
   "tax.tabs.ledgers": "Libros de Operaciones",
   "tax.tabs.report": "Auditoría e Informes",
-  "tax.tabs.chat": "Asistente IA",
   "tax.tabs.in_development": "(En desarrollo)",
   "tax.tabs.spot": "Operaciones Spot",
   "tax.tabs.futures": "Futuros y Derivados",
@@ -483,7 +482,6 @@ export const es: I18nDictionary = {
   "tax.tabs.spot_dev": "OPERACIONES SPOT EN DESARROLLO (Filtro Año: {year})",
   "tax.tabs.futures_dev":
     "FUTUROS Y DERIVADOS EN DESARROLLO (Filtro Año: {year})",
-  "tax.tabs.chat_dev": "ASISTENTE IA EN DESARROLLO",
   "tax.filters.year": "Año",
   "tax.filters.all": "Todos",
 

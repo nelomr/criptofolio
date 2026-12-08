@@ -55,7 +55,7 @@ function onClick(event: MouseEvent): void {
 <template>
   <div
     :class="[
-      'break-words [&_a]:text-fg [&_a]:underline [&_a]:underline-offset-4 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_table]:w-full [&_td]:border [&_td]:border-border-soft [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border-soft [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-5',
+      'min-w-0 max-w-full break-words [&_a]:text-fg [&_a]:underline [&_a]:underline-offset-4 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-sm [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_table]:w-max [&_table]:min-w-full [&_table]:text-left [&_table]:text-xs [&_thead]:bg-surface-2 [&_th]:border-b [&_th]:border-border-soft [&_th]:px-2.5 [&_th]:py-2 [&_th]:font-mono [&_th]:text-[10.5px] [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wider [&_th]:text-muted [&_th]:whitespace-nowrap [&_td]:border-b [&_td]:border-border-soft [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:align-top [&_td]:text-xs [&_td]:text-fg-2 [&_td]:whitespace-nowrap [&_td:last-child]:min-w-[160px] [&_td:last-child]:max-w-[260px] [&_td:last-child]:whitespace-normal [&_tbody_tr:last-child_td]:border-0 [&_tbody_tr:nth-child(even)]:bg-surface-2 [&_ul]:list-disc [&_ul]:pl-5',
       streaming ? 'inline [&>p:last-child]:inline' : '',
     ]"
     @click="onClick"

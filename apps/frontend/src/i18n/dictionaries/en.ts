@@ -468,7 +468,6 @@ export const en: I18nDictionary = {
 
   "tax.tabs.ledgers": "Ledgers",
   "tax.tabs.report": "Audit & Reports",
-  "tax.tabs.chat": "AI Assistant",
   "tax.tabs.in_development": "(In development)",
   "tax.tabs.spot": "Spot Operations",
   "tax.tabs.futures": "Futures & Derivatives",
@@ -477,7 +476,6 @@ export const en: I18nDictionary = {
   "tax.tabs.spot_dev": "SPOT OPERATIONS IN DEVELOPMENT (Year Filter: {year})",
   "tax.tabs.futures_dev":
     "FUTURES & DERIVATIVES IN DEVELOPMENT (Year Filter: {year})",
-  "tax.tabs.chat_dev": "AI ASSISTANT IN DEVELOPMENT",
   "tax.filters.year": "Year",
   "tax.filters.all": "All",
 

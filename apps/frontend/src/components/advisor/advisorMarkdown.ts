@@ -48,6 +48,11 @@ md.renderer.rules.code_inline = (tokens, idx) =>
 md.renderer.rules.fence = (tokens, idx) =>
   `<pre class="overflow-x-auto rounded-lg border border-border-soft p-3 font-mono text-xs"><code>${md.utils.escapeHtml(tokens[idx].content)}</code></pre>\n`
 
+md.renderer.rules.table_open = () =>
+  '<div class="my-2.5 w-full max-w-full overflow-x-auto rounded-lg border border-border-soft bg-surface"><table>'
+
+md.renderer.rules.table_close = () => '</table></div>\n'
+
 export function renderAdvisorMarkdown(source: string): string {
   return md.render(source)
 }

@@ -43,4 +43,20 @@ describe('panel answer rendering', () => {
     await flushPromises()
     expect(panel.vm.$router.currentRoute.value.path).toBe('/tax')
   })
+
+  it('renders a wide GFM table inside a horizontal scroll wrapper in the panel', async () => {
+    const markdown = [
+      '| Flag | Severity | Asset | Date | Impact |',
+      '| --- | --- | --- | --- | --- |',
+      '| Wash sale | High | `BTC` | `2025-11-14` | Disallowed <b>loss</b> |',
+    ].join('\n')
+
+    const panel = await answered(markdown)
+    const scrollContainer = panel.find('[data-testid="advisor-answer"] .overflow-x-auto')
+    expect(scrollContainer.exists()).toBe(true)
+    expect(scrollContainer.find('table thead').exists()).toBe(true)
+    expect(scrollContainer.find('table tbody').exists()).toBe(true)
+    expect(scrollContainer.element.querySelectorAll('b')).toHaveLength(0)
+    expect(scrollContainer.text()).toContain('<b>loss</b>')
+  })
 })
