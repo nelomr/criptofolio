@@ -1,4 +1,4 @@
-import type { IVaultPort, VaultUnlockResult } from '@/core/domain/ports/IVaultPort';
+import type { IVaultPort } from '@/core/domain/ports/IVaultPort';
 
 export class UnlockVaultUseCase {
   private readonly vaultPort: IVaultPort;
@@ -7,7 +7,7 @@ export class UnlockVaultUseCase {
     this.vaultPort = vaultPort;
   }
 
-  async execute(password: string): Promise<VaultUnlockResult> {
-    return this.vaultPort.unlockVault(password);
+  async execute(password: string, rememberOnDevice?: boolean): Promise<void> {
+    await this.vaultPort.unlockVault(password, rememberOnDevice);
   }
 }

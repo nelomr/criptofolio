@@ -47,13 +47,20 @@ vi.mock('@/composables/useI18n', () => ({
 
 vi.mock('@/composables/queries/useVaultQueries', () => ({
   useVaultStatusQuery: () => ({
-    data: ref({ configuredServices: [], enabledServices: [], isUnlocked: true }),
+    data: ref({
+      configuredServices: [],
+      enabledServices: [],
+      isUnlocked: true,
+      rememberOnDevice: { kind: 'not_remembered' as const },
+    }),
   }),
   useVaultProvidersQuery: () => ({ data: ref(PROVIDERS) }),
 }));
 
 vi.mock('@/composables/queries/useVaultMutations', () => ({
   useUnlockVaultMutation: () => ({ mutateAsync: vi.fn(), isLoading: ref(false) }),
+  useLockVaultMutation: () => ({ mutateAsync: vi.fn(), isLoading: ref(false) }),
+  useSetVaultRememberMutation: () => ({ mutateAsync: vi.fn(), isLoading: ref(false) }),
   useSaveVaultKeyMutation: () => ({ mutateAsync: vi.fn(), isLoading: ref(false) }),
   useToggleVaultProviderMutation: () => ({ mutate: vi.fn(), isLoading: ref(false) }),
 }));
@@ -109,5 +116,10 @@ describe('VaultSettings.vue with an unlocked registry', () => {
       return ids;
     });
     expect(groups).toEqual([['kraken'], ['coingecko'], ['anthropic', 'openai']]);
+  });
+
+  it('renders unlocked header Lock Vault action and device remember panel alongside the registry', () => {
+    expect(wrapper.find('[data-testid="vault-lock-button"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="vault-remember-panel"]').exists()).toBe(true);
   });
 });

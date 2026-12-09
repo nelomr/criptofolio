@@ -14,6 +14,7 @@ export * from './schemas/fifo-policy.js';
 export * from './schemas/ledger.js';
 export * from './schemas/spot-transaction-edit.js';
 export * from './schemas/transactions.js';
+export * from './schemas/vault.js';
 export * from './utils/colors.js';
 export * from './advisor-scenarios.js';
 export * from './advisor-tx-search.js';

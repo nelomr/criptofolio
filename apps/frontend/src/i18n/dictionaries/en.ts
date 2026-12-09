@@ -554,6 +554,25 @@ export const en: I18nDictionary = {
   "vault.provider.status.configured": "Linked",
   "vault.provider.status.not_configured": "Unlinked",
   "vault.actions.save": "Save",
+  "vault.actions.lock": "Lock Vault",
+
+  // Vault Remember on Device
+  "vault.remember.label": "Remember on this device",
+  "vault.remember.description":
+    "Keep the derived vault key in your operating system keyring to unlock automatically on startup.",
+  "vault.remember.tradeoff":
+    "Security trade-off: Your SQLite database file remains encrypted on disk and useless on its own, but any process running under your OS user account that can read the OS keyring can decrypt the vault.",
+  "vault.remember.unavailable.keyring_unavailable":
+    "Unavailable because no accessible operating system keyring was detected in this environment.",
+  "vault.remember.unavailable.demo_mode":
+    "Unavailable in static demo mode because no local backend or operating system keyring is used.",
+  "vault.errors.lock_failed": "Failed to lock vault",
+  "vault.errors.remember_failed": "Failed to update device keyring preference",
+  "vault.errors.keyring_unavailable":
+    "Operating system keyring is unavailable on this device",
+  "vault.success.locked": "Vault locked and remembered key cleared",
+  "vault.success.remember_enabled": "Vault key saved to this device keyring",
+  "vault.success.remember_disabled": "Vault key removed from this device keyring",
 
   // Data Ingestion Wizard
   "ingestion.wizard.label": "Import Wizard",

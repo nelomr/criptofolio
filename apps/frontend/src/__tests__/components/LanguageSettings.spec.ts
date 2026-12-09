@@ -69,4 +69,23 @@ describe('LanguageSettings.vue', () => {
 
     expect(mockMutate).toHaveBeenCalledWith('en');
   });
+
+  it('syncs selectedLocale when the active i18n locale hydrates asynchronously', async () => {
+    const reactiveLocale = ref('en');
+    mockI18nPort.getLocale = () => reactiveLocale.value;
+
+    const wrapper = mount(LanguageSettings, {
+      global: {
+        provide: {
+          [I18N_PORT_KEY as symbol]: mockI18nPort,
+        },
+      },
+    });
+
+    reactiveLocale.value = 'es';
+    await wrapper.vm.$nextTick();
+
+    await wrapper.find('#language-save-btn').trigger('click');
+    expect(mockMutate).toHaveBeenCalledWith('es');
+  });
 });

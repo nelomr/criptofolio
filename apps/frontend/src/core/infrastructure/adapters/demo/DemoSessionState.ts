@@ -658,6 +658,10 @@ export class DemoSessionState {
       isUnlocked: this.vaultUnlocked,
       configuredServices: structuredClone(this.configuredServices),
       enabledServices: structuredClone(this.enabledServices),
+      rememberOnDevice: {
+        kind: 'unavailable',
+        reason: 'demo_mode',
+      },
     }
   }
 

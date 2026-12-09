@@ -1,11 +1,10 @@
 import { toast } from 'vue-sonner'
+import type { VaultRememberStatus, VaultStatus } from '@criptofolio/shared-types'
 import type { I18nPort } from '@/core/domain/ports/I18nPort'
 import type {
   IVaultPort,
   VaultSaveKeyResult,
-  VaultStatusResponse,
   VaultToggleProviderResult,
-  VaultUnlockResult,
 } from '@/core/domain/ports/IVaultPort'
 import type { VaultProvider } from '@/core/domain/models/VaultEntities'
 import type { DemoSessionState } from './DemoSessionState'
@@ -19,7 +18,7 @@ export class DemoVaultAdapter implements IVaultPort {
     this.i18nPort = i18nPort
   }
 
-  async getVaultStatus(): Promise<VaultStatusResponse> {
+  async getVaultStatus(): Promise<VaultStatus> {
     return this.state.getVaultStatus()
   }
 
@@ -27,12 +26,22 @@ export class DemoVaultAdapter implements IVaultPort {
     return this.state.getVaultProviders()
   }
 
-  async unlockVault(password: string): Promise<VaultUnlockResult> {
+  async unlockVault(password: string, _rememberOnDevice?: boolean): Promise<void> {
     if (typeof password !== 'string' || password.trim().length === 0) {
       throw new Error('vault.errors.unlock_failed')
     }
     this.state.unlockVault()
-    return { message: 'Vault unlocked in demo mode' }
+  }
+
+  async lockVault(): Promise<void> {
+    this.state.lockVault()
+  }
+
+  async setRememberOnDevice(remember: boolean): Promise<VaultRememberStatus> {
+    if (remember) {
+      throw new Error('KEYRING_UNAVAILABLE')
+    }
+    return { kind: 'unavailable', reason: 'demo_mode' }
   }
 
   async saveVaultKey(

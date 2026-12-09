@@ -19,6 +19,20 @@ if (process.env.NODE_ENV !== 'test') {
       await container.sqlitePort.initialize();
       bffLogger.info('Vault Database initialized successfully.');
 
+      if (process.env.MOCK_MODE !== 'true') {
+        try {
+          const restoreResult = await container.restoreVaultFromKeyringUseCase.execute();
+          if (restoreResult.restored) {
+            bffLogger.info('Vault unlocked from OS keyring.');
+          }
+        } catch (err) {
+          bffLogger.warn(
+            { err },
+            '[Bootstrap] Failed to restore vault from OS keyring; vault remains locked.',
+          );
+        }
+      }
+
       bffLogger.info('Initializing Ledger SQLite Database...');
       const ledgerStartup = await container.initializeLedgerUseCase.execute();
       bffLogger.info(

@@ -1,5 +1,6 @@
 import type { ICryptographyPort } from '../../domain/ports/ICryptographyPort.js';
 import type { IVaultCredentialsPort } from '../../domain/ports/IVaultCredentialsPort.js';
+import type { IVaultKeyringPort } from '../../domain/ports/IVaultKeyringPort.js';
 import type { IUserSettingsPort } from '../../domain/ports/IUserSettingsPort.js';
 import type { IPriceHistoryPort } from '../../domain/ports/IPriceHistoryPort.js';
 import type { IMarketDataProvider } from '../../domain/ports/IMarketDataProvider.js';
@@ -16,6 +17,10 @@ import { getLedgerDb, resolveAdvisorDbPath } from '@criptofolio/database';
 import type { DatabaseSync } from 'node:sqlite';
 import { EcbExchangeRateAdapter } from '../adapters/EcbExchangeRateAdapter.js';
 import { AesGcmCryptographyAdapter } from '../adapters/AesGcmCryptographyAdapter.js';
+import {
+  DisabledVaultKeyringAdapter,
+  OsVaultKeyringAdapter,
+} from '../adapters/OsVaultKeyringAdapter.js';
 import { SqliteVaultPortAdapter } from '../adapters/SqliteVaultPortAdapter.js';
 import { InMemoryPriceHistoryAdapter } from '../adapters/InMemoryPriceHistoryAdapter.js';
 import { SQLiteLedgerAdapter } from '../adapters/SQLiteLedgerAdapter.js';
@@ -26,6 +31,9 @@ import { DuckDbMetricsAdapter } from '../adapters/DuckDbMetricsAdapter.js';
 import { UnlockVaultUseCase } from '../../application/use-cases/vault/UnlockVaultUseCase.js';
 import { StoreServiceCredentialUseCase } from '../../application/use-cases/vault/StoreServiceCredentialUseCase.js';
 import { GetVaultStatusUseCase } from '../../application/use-cases/vault/GetVaultStatusUseCase.js';
+import { RestoreVaultFromKeyringUseCase } from '../../application/use-cases/vault/RestoreVaultFromKeyringUseCase.js';
+import { LockVaultUseCase } from '../../application/use-cases/vault/LockVaultUseCase.js';
+import { SetVaultRememberUseCase } from '../../application/use-cases/vault/SetVaultRememberUseCase.js';
 import { GetAvailableProvidersUseCase } from '../../application/use-cases/vault/GetAvailableProvidersUseCase.js';
 import { ToggleVaultProviderUseCase } from '../../application/use-cases/vault/ToggleVaultProviderUseCase.js';
 import { MarketDataOrchestrator } from '../../application/services/MarketDataOrchestrator.js';
@@ -99,14 +107,22 @@ class UninitializedAnalyticalDatabaseAdapter implements IAnalyticalDatabasePort 
  * To swap the database engine (e.g., to PostgreSQL), replace SqliteVaultPortAdapter
  * with a new PostgresVaultPortAdapter implementing the same interfaces.
  */
+export interface DIContainerOptions {
+  vaultKeyringPort?: IVaultKeyringPort;
+}
+
 export class DIContainer {
   public readonly sqlitePort: IDatabasePort;
   public readonly cryptographyPort: ICryptographyPort;
   public readonly vaultCredentialsPort: IVaultCredentialsPort;
+  public readonly vaultKeyringPort: IVaultKeyringPort;
   public readonly userSettingsPort: IUserSettingsPort;
   public readonly unlockVaultUseCase: UnlockVaultUseCase;
   public readonly storeServiceCredentialUseCase: StoreServiceCredentialUseCase;
   public readonly getVaultStatusUseCase: GetVaultStatusUseCase;
+  public readonly restoreVaultFromKeyringUseCase: RestoreVaultFromKeyringUseCase;
+  public readonly lockVaultUseCase: LockVaultUseCase;
+  public readonly setVaultRememberUseCase: SetVaultRememberUseCase;
   public readonly getAvailableProvidersUseCase: GetAvailableProvidersUseCase;
   public readonly toggleVaultProviderUseCase: ToggleVaultProviderUseCase;
 
@@ -195,17 +211,52 @@ export class DIContainer {
     return this.advisorUseCase;
   }
 
-  constructor() {
+  constructor(options?: DIContainerOptions) {
     this.sqlitePort = new NodeSqliteAdapter();
-    this.cryptographyPort = new AesGcmCryptographyAdapter();
+    const cryptographyAdapter = new AesGcmCryptographyAdapter();
+    this.cryptographyPort = cryptographyAdapter;
     const sqliteAdapter = new SqliteVaultPortAdapter(this.sqlitePort);
     this.vaultCredentialsPort = sqliteAdapter;
     this.userSettingsPort = sqliteAdapter;
-    this.unlockVaultUseCase = new UnlockVaultUseCase(this.cryptographyPort, this.vaultCredentialsPort);
-    this.storeServiceCredentialUseCase = new StoreServiceCredentialUseCase(this.cryptographyPort, this.vaultCredentialsPort);
-    this.getVaultStatusUseCase = new GetVaultStatusUseCase(this.cryptographyPort, this.vaultCredentialsPort);
+    this.vaultKeyringPort =
+      options?.vaultKeyringPort ??
+      (process.env.MOCK_MODE === 'true'
+        ? new DisabledVaultKeyringAdapter()
+        : new OsVaultKeyringAdapter());
+    this.unlockVaultUseCase = new UnlockVaultUseCase(
+      this.cryptographyPort,
+      this.vaultCredentialsPort,
+      this.vaultKeyringPort,
+      cryptographyAdapter,
+    );
+    this.storeServiceCredentialUseCase = new StoreServiceCredentialUseCase(
+      this.cryptographyPort,
+      this.vaultCredentialsPort,
+    );
+    this.getVaultStatusUseCase = new GetVaultStatusUseCase(
+      this.cryptographyPort,
+      this.vaultCredentialsPort,
+      this.vaultKeyringPort,
+    );
+    this.restoreVaultFromKeyringUseCase = new RestoreVaultFromKeyringUseCase(
+      this.cryptographyPort,
+      this.vaultCredentialsPort,
+      this.vaultKeyringPort,
+    );
+    this.lockVaultUseCase = new LockVaultUseCase(
+      this.cryptographyPort,
+      this.vaultKeyringPort,
+    );
+    this.setVaultRememberUseCase = new SetVaultRememberUseCase(
+      this.cryptographyPort,
+      cryptographyAdapter,
+      this.vaultKeyringPort,
+    );
     this.getAvailableProvidersUseCase = new GetAvailableProvidersUseCase();
-    this.toggleVaultProviderUseCase = new ToggleVaultProviderUseCase(this.cryptographyPort, this.vaultCredentialsPort);
+    this.toggleVaultProviderUseCase = new ToggleVaultProviderUseCase(
+      this.cryptographyPort,
+      this.vaultCredentialsPort,
+    );
 
     this.exchangeRatePort = new EcbExchangeRateAdapter();
 

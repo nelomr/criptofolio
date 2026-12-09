@@ -284,17 +284,53 @@ describe('DemoVaultAdapter', () => {
     adapter = new DemoVaultAdapter(state, i18nPort)
   })
 
-  it('rejects empty/whitespace passphrase and unlocks with any non-empty passphrase', async () => {
-    expect((await adapter.getVaultStatus()).isUnlocked).toBe(false)
+  it('rejects empty/whitespace passphrase, unlocks/locks cleanly, and reports demo_mode remember unavailability', async () => {
+    const initialStatus = await adapter.getVaultStatus()
+    expect(initialStatus.isUnlocked).toBe(false)
+    expect(initialStatus.rememberOnDevice).toEqual({
+      kind: 'unavailable',
+      reason: 'demo_mode',
+    })
     expect((await adapter.getProviders()).length).toBeGreaterThanOrEqual(6)
 
     await expect(adapter.unlockVault('')).rejects.toThrow()
     await expect(adapter.unlockVault('   ')).rejects.toThrow()
     expect((await adapter.getVaultStatus()).isUnlocked).toBe(false)
 
-    const result = await adapter.unlockVault('demo-passphrase')
-    expect(result.message).toBeTruthy()
-    expect((await adapter.getVaultStatus()).isUnlocked).toBe(true)
+    await expect(adapter.unlockVault('demo-passphrase', true)).resolves.toBeUndefined()
+    const unlockedStatus = await adapter.getVaultStatus()
+    expect(unlockedStatus.isUnlocked).toBe(true)
+    expect(unlockedStatus.rememberOnDevice).toEqual({
+      kind: 'unavailable',
+      reason: 'demo_mode',
+    })
+    expect(
+      state
+        .getAdvisorConfig()
+        .providers.find((p) => p.id === 'openai')?.credential,
+    ).toEqual({ kind: 'present' })
+
+    await expect(adapter.setRememberOnDevice(true)).rejects.toThrow('KEYRING_UNAVAILABLE')
+    await expect(adapter.setRememberOnDevice(false)).resolves.toEqual({
+      kind: 'unavailable',
+      reason: 'demo_mode',
+    })
+
+    await expect(adapter.lockVault()).resolves.toBeUndefined()
+    const lockedAgain = await adapter.getVaultStatus()
+    expect(lockedAgain.isUnlocked).toBe(false)
+    expect(lockedAgain.rememberOnDevice).toEqual({
+      kind: 'unavailable',
+      reason: 'demo_mode',
+    })
+    expect(
+      state
+        .getAdvisorConfig()
+        .providers.find((p) => p.id === 'openai')?.credential,
+    ).toEqual({ kind: 'locked' })
+
+    // Idempotent when already locked
+    await expect(adapter.lockVault()).resolves.toBeUndefined()
   })
 
   it('marks service configured on saveVaultKey without persisting secrets and emits toast notice', async () => {

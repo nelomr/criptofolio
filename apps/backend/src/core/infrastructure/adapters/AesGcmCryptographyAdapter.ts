@@ -1,34 +1,47 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import type { ICryptographyPort, EncryptedArtifact } from '../../domain/ports/ICryptographyPort.js';
+import type { IMasterKeyExporterPort } from '../../domain/ports/IMasterKeyExporterPort.js';
 import { bffLogger } from '../../utils/logger.js';
 
 const scryptAsync = promisify(crypto.scrypt);
+const MASTER_KEY_BYTE_LENGTH = 32;
 
 /**
- * AesGcmCryptographyAdapter — Infrastructure adapter implementing ICryptographyPort.
+ * AesGcmCryptographyAdapter — Infrastructure adapter implementing ICryptographyPort
+ * and IMasterKeyExporterPort.
  *
- * Uses AES-256-GCM for symmetric encryption. The master key is sourced from:
- * 1. Explicit password via key derivation (scrypt)
- * 2. OS Keyring via @napi-rs/keyring (preferred for local dev)
- * 3. CRIPTOFOLIO_MASTER_KEY env variable (fallback / Docker)
+ * Uses AES-256-GCM for symmetric encryption. Stores defensive Buffer copies and
+ * scrubs any prior in-memory masterKey bytes before replacement or lock.
  */
-export class AesGcmCryptographyAdapter implements ICryptographyPort {
+export class AesGcmCryptographyAdapter implements ICryptographyPort, IMasterKeyExporterPort {
   private readonly algorithm = 'aes-256-gcm';
   private masterKey: Buffer | null = null;
 
+  private setMasterKey(nextKey: Buffer): void {
+    if (this.masterKey) {
+      this.masterKey.fill(0);
+    }
+    this.masterKey = nextKey;
+  }
+
   public async initialize(passwordOrKey?: Buffer | string, salt?: Buffer): Promise<void> {
-    if (passwordOrKey) {
+    if (passwordOrKey !== undefined) {
       if (typeof passwordOrKey === 'string') {
         if (!salt) {
           throw new Error('Salt is required for password-based key derivation');
         }
-        this.masterKey = (await scryptAsync(passwordOrKey, salt, 32)) as Buffer;
+        const derived = (await scryptAsync(passwordOrKey, salt, MASTER_KEY_BYTE_LENGTH)) as Buffer;
+        this.setMasterKey(derived);
       } else {
-        this.masterKey = passwordOrKey;
+        if (passwordOrKey.length !== MASTER_KEY_BYTE_LENGTH) {
+          throw new Error(`Master key buffer must be ${MASTER_KEY_BYTE_LENGTH} bytes`);
+        }
+        this.setMasterKey(Buffer.from(passwordOrKey));
       }
       return;
     }
+
     try {
       const { AsyncEntry } = await import('@napi-rs/keyring');
       const entry = new AsyncEntry('criptofolio', 'master_key');
@@ -40,19 +53,26 @@ export class AesGcmCryptographyAdapter implements ICryptographyPort {
       }
 
       if (!keyHex) {
-        keyHex = crypto.randomBytes(32).toString('hex');
+        keyHex = crypto.randomBytes(MASTER_KEY_BYTE_LENGTH).toString('hex');
         await entry.setPassword(keyHex);
       }
-      this.masterKey = Buffer.from(keyHex, 'hex');
+      this.setMasterKey(Buffer.from(keyHex, 'hex'));
     } catch (e) {
       bffLogger.warn({ err: e }, '[Vault] Keytar unavailable, falling back to environment variables.');
       const envKey = process.env.CRIPTOFOLIO_MASTER_KEY;
       if (envKey) {
-        this.masterKey = Buffer.from(envKey, 'base64');
+        this.setMasterKey(Buffer.from(envKey, 'base64'));
       } else {
         throw new Error('VAULT_LOCKED');
       }
     }
+  }
+
+  public copyMasterKey(): Buffer | null {
+    if (!this.masterKey) {
+      return null;
+    }
+    return Buffer.from(this.masterKey);
   }
 
   public isUnlocked(): boolean {

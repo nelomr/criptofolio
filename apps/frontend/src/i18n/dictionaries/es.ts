@@ -561,6 +561,28 @@ export const es: I18nDictionary = {
   "vault.provider.status.configured": "Vinculado",
   "vault.provider.status.not_configured": "No vinculado",
   "vault.actions.save": "Guardar",
+  "vault.actions.lock": "Bloquear Bóveda",
+
+  // Recordar bóveda en este dispositivo
+  "vault.remember.label": "Recordar en este dispositivo",
+  "vault.remember.description":
+    "Guarda la clave derivada de la bóveda en el llavero del sistema operativo para desbloquearla automáticamente al iniciar.",
+  "vault.remember.tradeoff":
+    "Compromiso de seguridad: El archivo de base de datos SQLite permanece cifrado en disco y es inútil por sí solo, pero cualquier proceso ejecutado bajo tu usuario del sistema operativo que pueda leer el llavero del sistema podrá descifrar la bóveda.",
+  "vault.remember.unavailable.keyring_unavailable":
+    "No disponible porque no se detectó ningún llavero del sistema operativo accesible en este entorno.",
+  "vault.remember.unavailable.demo_mode":
+    "No disponible en el modo demo estático porque no se utiliza backend local ni llavero del sistema operativo.",
+  "vault.errors.lock_failed": "Error al bloquear la bóveda",
+  "vault.errors.remember_failed":
+    "Error al actualizar la preferencia del llavero del dispositivo",
+  "vault.errors.keyring_unavailable":
+    "El llavero del sistema operativo no está disponible en este dispositivo",
+  "vault.success.locked": "Bóveda bloqueada y clave recordada eliminada",
+  "vault.success.remember_enabled":
+    "Clave de la bóveda guardada en el llavero de este dispositivo",
+  "vault.success.remember_disabled":
+    "Clave de la bóveda eliminada del llavero de este dispositivo",
 
   // Data Ingestion Wizard
   "ingestion.wizard.title": "Asistente de Importación",

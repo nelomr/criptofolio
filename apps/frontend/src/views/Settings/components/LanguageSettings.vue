@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, inject } from 'vue';
+import { ref, inject, watch } from 'vue';
 import { useI18n } from '@/composables/useI18n';
 import { useUpdateLanguageMutation } from '@/composables/queries/useSettingsMutations';
 import { I18N_PORT_KEY } from '@/core/injectionKeys';
@@ -30,6 +30,16 @@ const supportedLocales = i18nPort?.getSupportedLocales() ?? [
 ];
 
 const selectedLocale = ref<string>(i18nPort?.getLocale() ?? 'en');
+
+watch(
+  () => i18nPort?.getLocale(),
+  (newLocale) => {
+    if (newLocale) {
+      selectedLocale.value = newLocale;
+    }
+  },
+  { immediate: true },
+);
 
 const { mutate, isLoading } = useUpdateLanguageMutation();
 

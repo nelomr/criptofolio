@@ -19,15 +19,24 @@ The system SHALL securely encrypt and store API keys in the local SQLite databas
 - **THEN** the adapter SHALL read the salt from `vault_metadata` and use it for `scrypt` key derivation
 
 ### Requirement: Graceful fallback for Master Key derivation
-The system SHALL attempt to use the OS keychain natively, falling back to a password prompt or environment variable if the keychain is unavailable.
+(Previously: Native OS keychain lookup with fallback to password prompt or environment variable.)
 
-#### Scenario: Native Desktop
-- **WHEN** running in an environment with OS keychain support (Tauri/Electron)
-- **THEN** the master key is automatically derived/retrieved and the vault unlocks seamlessly
+The vault MUST stay locked until password-unlocked unless opted in to remember the derived key in the OS keyring (`@napi-rs/keyring`, service `'criptofolio'`, account `'vault_derived_key'`, base64 32-byte key). It MUST NOT touch `'master_key'`, alter `kdf_salt` or ciphertexts, or fall back to random or `CRIPTOFOLIO_MASTER_KEY` keys.
 
-#### Scenario: Docker Web UI
-- **WHEN** running in an isolated Docker container without `CRIPTOFOLIO_MASTER_KEY`
-- **THEN** the vault stays locked and requires the user to input a master password to unlock the key in-memory
+#### Scenario: Native Desktop with remembered key
+- **GIVEN** a keyring holding a valid `vault_derived_key`
+- **WHEN** the backend boots
+- **THEN** the key verifies against `vault_metadata.verification_payload` and unlocks the vault
+
+#### Scenario: Native Desktop without opt-in
+- **GIVEN** a keyring without `vault_derived_key`
+- **WHEN** the backend boots
+- **THEN** the vault stays locked until password-unlocked
+
+#### Scenario: Headless or Docker without OS keyring
+- **GIVEN** no accessible OS keyring
+- **WHEN** boot or remember-on-device runs
+- **THEN** no fallback activates, the vault stays locked, and `rememberOnDevice` is `{ kind: 'unavailable', reason: 'keyring_unavailable' }`
 
 ### Requirement: Secure memory scrubbing
 The system SHALL clear ALL plaintext buffers from memory immediately after encryption, decryption, or network transmission. Both the encrypt and decrypt paths MUST scrub their respective buffers.
@@ -62,11 +71,19 @@ The database connection MUST NOT use an Immediately Invoked Function Expression 
 - **THEN** the application throws an exception and halts, preventing the server from accepting requests in a corrupted state.
 
 ### Requirement: Development Mock Isolation
-The database infrastructure MUST isolate test and development data when executing in mock mode.
+(Previously: Database mock mode isolated libSQL to `:memory:`.)
+
+Database and keyring infrastructures MUST isolate `MOCK_MODE=true` from persistent host state.
 
 #### Scenario: Mock Mode Execution
-- **WHEN** the application starts with `MOCK_MODE=true`
-- **THEN** the database adapter forces libSQL to use a transient in-memory database (`:memory:`) to ensure no artifact remains on the filesystem after termination.
+- **GIVEN** `MOCK_MODE=true`
+- **WHEN** the backend initializes
+- **THEN** libSQL uses `:memory:` leaving no filesystem artifact
+
+#### Scenario: Mock Mode Keyring Isolation
+- **GIVEN** `MOCK_MODE=true`
+- **WHEN** any vault operation runs
+- **THEN** the host OS keyring MUST NOT be accessed and `rememberOnDevice` SHALL be `{ kind: 'unavailable', reason: 'keyring_unavailable' }`
 
 ### Requirement: Database Abstraction
 The system SHALL abstract database interactions for system credentials behind an `ICredentialsRepository` port. The repository MUST support storing and retrieving JSON-serialized objects as encrypted buffers, in addition to simple strings.
@@ -87,11 +104,19 @@ The system SHALL abstract cryptographic operations behind an `ICryptographyPort`
 - **THEN** the `UnlockVaultUseCase` delegates the key derivation and initialization to the `ICryptographyPort`, passing only the raw password.
 
 ### Requirement: Open/Closed API Status Response
-The vault status endpoint SHALL return a dynamic list of configured services rather than hardcoded boolean properties for each service.
+(Previously: Vault status returned dynamic configured services instead of hardcoded booleans.)
+
+`GET /api/credentials/vault/status` SHALL return dynamic service lists plus `rememberOnDevice` (`VaultRememberStatus`: `{ kind: 'remembered' } | { kind: 'not_remembered' } | { kind: 'unavailable'; reason: 'keyring_unavailable' | 'demo_mode' }`).
 
 #### Scenario: Checking Vault Status
-- **WHEN** a client requests `GET /api/credentials/vault/status`
-- **THEN** the API returns `{ isUnlocked: boolean, configuredServices: string[] }` instead of hardcoded keys like `KRAKEN_API_CONFIGURED`.
+- **GIVEN** a locked or unlocked vault
+- **WHEN** `GET /api/credentials/vault/status` is requested
+- **THEN** the response includes `isUnlocked`, `configuredServices`, `enabledServices`, and `rememberOnDevice`
+
+#### Scenario: Static Demo Mode Status
+- **GIVEN** static demo mode is active
+- **WHEN** vault status is requested
+- **THEN** `rememberOnDevice` SHALL be `{ kind: 'unavailable', reason: 'demo_mode' }`
 
 ### Requirement: Strict type safety in Application layer
 All Use Case return types SHALL be explicitly typed. The `any` type SHALL NOT appear in any production code within the `core/application/` layer.
@@ -166,3 +191,38 @@ All test suites SHALL properly register lifecycle hooks. Imported lifecycle func
 - **WHEN** `afterEach` is imported in a test file
 - **THEN** it SHALL be invoked as `afterEach(() => { ... })`, not declared as a standalone arrow function
 
+### Requirement: Opt-in Device Keyring Persistence and Explicit Lock
+Keyring I/O SHALL sit behind `IVaultKeyringPort` (`OsVaultKeyringAdapter`). Remember-on-device MUST default to off. Copied key buffers MUST be zeroed after use, and `initialize(Buffer)` MUST defensively copy its input. Any future password-change flow MUST delete or overwrite `vault_derived_key`.
+
+#### Scenario: Opt-in on password unlock
+- **GIVEN** a locked vault and available keyring
+- **WHEN** `POST /api/credentials/vault/unlock` succeeds with `rememberOnDevice: true`
+- **THEN** the base64 32-byte derived key is saved under `criptofolio`/`vault_derived_key`
+
+#### Scenario: Toggle remember while unlocked
+- **GIVEN** an unlocked vault and available keyring
+- **WHEN** `PUT /api/credentials/vault/remember` sets `rememberOnDevice`
+- **THEN** the key copy is saved (then scrubbed) or deleted while keeping the vault unlocked
+
+#### Scenario: Reject remember toggle when locked or unavailable
+- **GIVEN** a locked vault or unavailable keyring
+- **WHEN** `PUT /api/credentials/vault/remember` is called
+- **THEN** it fails with `VAULT_LOCKED` or keyring-unavailable without fallback
+
+#### Scenario: Explicit vault lock
+- **GIVEN** an unlocked or locked vault
+- **WHEN** `POST /api/credentials/vault/lock` is called
+- **THEN** RAM key material is scrubbed and `vault_derived_key` is deleted
+
+### Requirement: Vault Remember-on-Device UI Controls and Disclosure
+The UI SHALL expose an opt-in Switch (default off) in `VaultLockedState.vue` and `VaultSettings.vue`, localized trade-off copy, and an explicit Lock Vault button while unlocked.
+
+#### Scenario: Unlocked controls and trade-off disclosure
+- **GIVEN** an unlocked vault and available keyring
+- **WHEN** `VaultSettings.vue` renders
+- **THEN** it displays the remember Switch, localized copy stating the DB alone stays useless while same-user processes reading the keyring could decrypt the vault, and a Lock Vault button
+
+#### Scenario: Unavailable keyring or demo mode in UI
+- **GIVEN** `rememberOnDevice.kind === 'unavailable'`
+- **WHEN** `VaultLockedState.vue` or `VaultSettings.vue` renders
+- **THEN** the Switch SHALL be disabled with a localized reason message
