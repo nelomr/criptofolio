@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { createTool } from '@mastra/core/tools';
-import { isConvertible, preciseAmountSchema } from '@criptofolio/shared-types';
+import { holdingBasisTrustSchema, isConvertible, preciseAmountSchema } from '@criptofolio/shared-types';
 import { addRealized, rankHoldingsByValue, sumValuedHoldings } from '@criptofolio/core-domain';
 import type {
   GetPortfolioSummaryUseCase,
@@ -22,10 +22,11 @@ export const rankedHoldingSchema = z
     id: z.string(),
     symbol: z.string(),
     amount: preciseAmountSchema,
-    avgPriceFiat: preciseAmountSchema,
-    costBasisFiat: preciseAmountSchema,
+    avgPriceFiat: preciseAmountSchema.nullable(),
+    costBasisFiat: preciseAmountSchema.nullable(),
     currentValueFiat: preciseAmountSchema,
-    unrealizedPnlFiat: preciseAmountSchema.optional(),
+    unrealizedPnlFiat: preciseAmountSchema.nullable().optional(),
+    basisTrust: holdingBasisTrustSchema.optional(),
     currency: z.string(),
   })
   .strict();
@@ -35,7 +36,8 @@ export const unvaluedHoldingSchema = z
     id: z.string(),
     symbol: z.string(),
     amount: preciseAmountSchema,
-    costBasisFiat: preciseAmountSchema,
+    costBasisFiat: preciseAmountSchema.nullable(),
+    basisTrust: holdingBasisTrustSchema.optional(),
     currency: z.string(),
   })
   .strict();
@@ -46,11 +48,12 @@ export const portfolioSummaryPayloadSchema = z
       .object({
         ratesIncomplete: z.boolean(),
         pricesIncomplete: z.boolean(),
+        excludedFlaggedLots: z.number().int().nonnegative(),
         totalEquityFiat: preciseAmountSchema,
-        totalCostBasisFiat: preciseAmountSchema,
+        totalCostBasisFiat: preciseAmountSchema.nullable(),
         totalRealizedPnlFiat: preciseAmountSchema,
-        totalUnrealizedPnlFiat: preciseAmountSchema,
-        totalPnlFiat: preciseAmountSchema,
+        totalUnrealizedPnlFiat: preciseAmountSchema.nullable(),
+        totalPnlFiat: preciseAmountSchema.nullable(),
         currency: z.string(),
       })
       .strict(),
@@ -79,16 +82,26 @@ export const portfolioSummaryToolOutputSchema = z.discriminatedUnion('kind', [
 
 export type PortfolioSummaryToolPayload = z.infer<typeof portfolioSummaryPayloadSchema>;
 
-/** A holding's resolved value, or `undefined` when it has none — never a comparable `0`. */
+/**
+ * A holding's resolved value, or `undefined` when it has none — never a comparable `0`.
+ * Retains `UNTRUSTED` holdings that have a live market price so equity and concentration stay accurate
+ * while cost basis and unrealized PnL remain null/matched.
+ */
 export function resolvedValueOf(holding: PortfolioHoldingDto): string | undefined {
   if (holding.current_value_fiat === undefined) return undefined;
-  if (!isConvertible(holding.cost_basis)) return undefined;
+  if (
+    holding.basis_trust.kind !== 'UNTRUSTED' &&
+    (holding.cost_basis === null || !isConvertible(holding.cost_basis))
+  ) {
+    return undefined;
+  }
   return holding.current_value_fiat;
 }
 
 export function toRankedSummary(
   holding: PortfolioHoldingDto,
   currentValueFiat: string,
+  includeTrustedBasis = false,
 ): PortfolioSummaryToolPayload['ranked'][number] {
   return {
     id: holding.id,
@@ -98,16 +111,25 @@ export function toRankedSummary(
     costBasisFiat: holding.cost_basis_fiat,
     currentValueFiat,
     unrealizedPnlFiat: holding.unrealized_pnl_fiat,
+    ...(includeTrustedBasis || holding.basis_trust.kind !== 'TRUSTED'
+      ? { basisTrust: holding.basis_trust }
+      : {}),
     currency: holding.currency,
   };
 }
 
-export function toUnvaluedSummary(holding: PortfolioHoldingDto): PortfolioSummaryToolPayload['unvalued'][number] {
+export function toUnvaluedSummary(
+  holding: PortfolioHoldingDto,
+  includeTrustedBasis = false,
+): PortfolioSummaryToolPayload['unvalued'][number] {
   return {
     id: holding.id,
     symbol: holding.symbol,
     amount: holding.amount,
     costBasisFiat: holding.cost_basis_fiat,
+    ...(includeTrustedBasis || holding.basis_trust.kind !== 'TRUSTED'
+      ? { basisTrust: holding.basis_trust }
+      : {}),
     currency: holding.currency,
   };
 }
@@ -144,15 +166,31 @@ export function projectPortfolioSummary(
 
   const totals = sumValuedHoldings(response.holdings, (h) => {
     const value = resolvedValueOf(h);
-    return value === undefined ? undefined : { value, costBasis: h.cost_basis_fiat };
+    if (value === undefined) return undefined;
+    if (h.basis_trust.kind === 'UNTRUSTED') {
+      return { value, trustedValue: null, costBasis: null };
+    }
+    return {
+      value,
+      trustedValue: h.trusted_value_fiat ?? value,
+      costBasis: h.cost_basis_fiat,
+    };
   });
+
+  const holdingExcludedCount = response.holdings.reduce(
+    (count, h) => count + (h.basis_trust.kind === 'TRUSTED' ? 0 : h.basis_trust.excludedLotCount),
+    0,
+  );
 
   return {
     metrics: {
       ratesIncomplete:
         response.metrics.rates_incomplete ||
-        response.holdings.some((h) => !isConvertible(h.cost_basis)),
-      pricesIncomplete: unvalued.some((h) => isConvertible(h.cost_basis)),
+        response.holdings.some((h) => h.cost_basis !== null && !isConvertible(h.cost_basis)),
+      pricesIncomplete: unvalued.some(
+        (h) => h.basis_trust.kind === 'UNTRUSTED' || (h.cost_basis !== null && isConvertible(h.cost_basis)),
+      ),
+      excludedFlaggedLots: Math.max(response.metrics.excluded_flagged_lots, holdingExcludedCount),
       totalEquityFiat: totals.equity,
       totalCostBasisFiat: totals.costBasis,
       totalRealizedPnlFiat: response.metrics.total_realized_pnl_fiat,
@@ -165,7 +203,7 @@ export function projectPortfolioSummary(
       return value === undefined ? [] : [toRankedSummary(holding, value)];
     }),
     omittedCount,
-    unvalued: unvalued.map(toUnvaluedSummary),
+    unvalued: unvalued.map((holding) => toUnvaluedSummary(holding)),
     unvaluedCount: unvalued.length,
   };
 }
@@ -196,7 +234,7 @@ export function portfolioSummaryTool(
   return createTool({
     id: 'portfolio_summary',
     description:
-      'Current holdings across all of the user\'s accounts, ranked by value, with incompleteness flags. Equity, cost basis, unrealized and total PnL are totals over the valued holdings at the live snapshot price; realized PnL is the FIFO ledger figure. Differs by design from `kpis`, which is the last daily close with flagged lots excluded. Read-only; returns no more than the top holdings.',
+      "Current holdings across all of the user's accounts, ranked by value, with incompleteness and cost-basis trust signals. Equity sums all valued holdings at the live snapshot price; cost basis, unrealized and total PnL match trustworthy open lots only (null when zero trustworthy valued lots exist alongside flagged lots); realized PnL is the FIFO ledger figure. Holdings with PARTIAL or UNTRUSTED open-lot basis carry `basisTrust` (omitted when TRUSTED), and `excludedFlaggedLots` counts excluded flagged open lots. Differs by design from `kpis`, which is the last daily close. Read-only; returns no more than the top holdings.",
     inputSchema: portfolioSummaryToolInputSchema,
     outputSchema: portfolioSummaryToolOutputSchema,
     requestContextSchema: advisorRequestContextSchema,

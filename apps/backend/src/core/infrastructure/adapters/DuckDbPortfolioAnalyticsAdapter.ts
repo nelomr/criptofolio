@@ -4,7 +4,13 @@ import type {
   HoldingsSnapshot,
   DerivativesPnl,
 } from '../../domain/ports/IPortfolioAnalyticsPort.js';
-import { isSupportedCurrency, type FiatCurrency } from '@criptofolio/shared-types';
+import {
+  isSupportedCurrency,
+  isUntrustworthyBasisFlag,
+  type FiatCurrency,
+  type HoldingBasisTrust,
+  type UntrustworthyBasisFlag,
+} from '@criptofolio/shared-types';
 import { toConvertedAmount } from './convertedAmount.js';
 
 interface RawHoldingsRow {
@@ -15,13 +21,18 @@ interface RawHoldingsRow {
   asset_id: string;
   symbol: string;
   total_qty: string;
-  avg_unit_cost: string;
-  total_cost_fiat: string;
-  native_cost_fiat: string;
+  trusted_qty: string;
+  trusted_lot_count: number;
+  excluded_lot_count: number;
+  untrusted_flags?: unknown;
+  avg_unit_cost: string | null;
+  total_cost_fiat: string | null;
+  native_cost_fiat: string | null;
   currency: string;
   portfolio_locations?: unknown;
   live_price: string | null;
   current_value_fiat: string | null;
+  trusted_value_fiat: string | null;
   unrealized_pnl_fiat: string | null;
 }
 
@@ -46,6 +57,31 @@ function parseStringArray(val: unknown): string[] {
     }
   }
   return [];
+}
+
+function parseUntrustworthyFlags(val: unknown): UntrustworthyBasisFlag[] {
+  const unique = new Set<UntrustworthyBasisFlag>();
+  for (const flag of parseStringArray(val)) {
+    if (isUntrustworthyBasisFlag(flag)) {
+      unique.add(flag);
+    }
+  }
+  return Array.from(unique).sort();
+}
+
+function buildHoldingBasisTrust(
+  trustedLotCount: number,
+  excludedLotCount: number,
+  rawFlags: unknown,
+): HoldingBasisTrust {
+  if (excludedLotCount <= 0) {
+    return { kind: 'TRUSTED' };
+  }
+  const flags = parseUntrustworthyFlags(rawFlags);
+  if (trustedLotCount > 0) {
+    return { kind: 'PARTIAL', excludedLotCount, flags };
+  }
+  return { kind: 'UNTRUSTED', excludedLotCount, flags };
 }
 
 export class DuckDbPortfolioAnalyticsAdapter implements IPortfolioAnalyticsPort {
@@ -76,15 +112,10 @@ export class DuckDbPortfolioAnalyticsAdapter implements IPortfolioAnalyticsPort 
     const sql = `
       WITH lots AS (
           SELECT asset_id, account_id, exchange_location, remaining_qty, original_qty,
-                 unit_cost_fiat, total_cost_fiat, fiat_currency, status,
+                 unit_cost_fiat, total_cost_fiat, fiat_currency, status, quality_flag,
+                 is_basis_trustworthy,
                  CAST(acquisition_timestamp AS DATE) AS acquired_on
-          FROM v_calculated_tax_lots
-          UNION ALL
-          SELECT asset_id, account_id, exchange_location, remaining_qty, original_qty,
-                 unit_cost_fiat, total_cost_fiat, fiat_currency, status,
-                 CAST(acquisition_timestamp AS DATE) AS acquired_on
-          FROM ledger.tax_lots
-          WHERE spot_transaction_id IS NULL OR spot_transaction_id NOT IN (SELECT tx_id FROM v_flattened_fifo_events)
+          FROM v_open_tax_lots
       ),
       -- Conversion happens per lot, before any SUM. Two lots of one asset can differ in both
       -- native currency and acquisition date, so converting the aggregate would apply a single
@@ -161,24 +192,32 @@ export class DuckDbPortfolioAnalyticsAdapter implements IPortfolioAnalyticsPort 
               a.id AS asset_id,
               a.symbol,
               SUM(CAST(l.remaining_qty AS DECIMAL(38,18))) AS total_qty,
-              SUM(l.converted_basis) AS total_cost_fiat,
-              SUM(l.native_basis) AS native_cost_fiat,
+              COALESCE(
+                  SUM(CAST(l.remaining_qty AS DECIMAL(38,18))) FILTER (WHERE l.is_basis_trustworthy),
+                  CAST(0 AS DECIMAL(38,18))
+              ) AS trusted_qty,
+              CAST(COALESCE(SUM(CASE WHEN l.is_basis_trustworthy THEN 1 ELSE 0 END), 0) AS INTEGER) AS trusted_lot_count,
+              CAST(COALESCE(SUM(CASE WHEN NOT l.is_basis_trustworthy THEN 1 ELSE 0 END), 0) AS INTEGER) AS excluded_lot_count,
+              TO_JSON(ARRAY_AGG(DISTINCT l.quality_flag ORDER BY l.quality_flag) FILTER (WHERE NOT l.is_basis_trustworthy AND l.quality_flag IS NOT NULL)) AS untrusted_flags,
+              SUM(l.converted_basis) FILTER (WHERE l.is_basis_trustworthy) AS total_cost_fiat,
+              SUM(l.native_basis) FILTER (WHERE l.is_basis_trustworthy) AS native_cost_fiat,
               $1 AS currency,
               -- A product that lands on zero from two non-zero operands is not a cheap lot, it is a
               -- figure the destination scale cannot hold — and a cost basis of zero reads as a
               -- hundred-percent gain. It reports as unconvertible for the same reason a missing rate
               -- does: the view cannot express this figure in the requested currency.
-              BOOL_OR(
-                  l.unconvertible
-                  OR (l.native_basis <> CAST(0 AS DECIMAL(38,18))
-                      AND l.converted_basis = CAST(0 AS DECIMAL(38,18)))
+              COALESCE(
+                  BOOL_OR(
+                      l.unconvertible
+                      OR (l.native_basis <> CAST(0 AS DECIMAL(38,18))
+                          AND l.converted_basis = CAST(0 AS DECIMAL(38,18)))
+                  ) FILTER (WHERE l.is_basis_trustworthy),
+                  FALSE
               ) AS basis_unconvertible,
-              MAX(l.display_rate_date) AS basis_rate_date,
-              -- MIN, not MAX: the outcome an asset reports is the weakest of its lots. Reporting
-              -- the newest rate of a set where one lot resolved none would present a converted
-              -- figure that some of its parts are not.
-              MIN(l.fiat_currency) AS fiat_currency,
-              MIN(CAST(l.display_rate AS VARCHAR)) AS basis_rate,
+              MAX(l.display_rate_date) FILTER (WHERE l.is_basis_trustworthy) AS basis_rate_date,
+              -- MIN, not MAX: the outcome an asset reports is the weakest of its trustworthy lots.
+              MIN(l.fiat_currency) FILTER (WHERE l.is_basis_trustworthy) AS fiat_currency,
+              MIN(CAST(l.display_rate AS VARCHAR)) FILTER (WHERE l.is_basis_trustworthy) AS basis_rate,
               TO_JSON(ARRAY_AGG(DISTINCT COALESCE(acc.name, l.exchange_location, 'Unknown') ORDER BY COALESCE(acc.name, l.exchange_location, 'Unknown'))) AS portfolio_locations
           FROM ledger.assets a
           JOIN lots_valued l ON (a.id = l.asset_id OR a.symbol = l.asset_id)
@@ -196,33 +235,61 @@ export class DuckDbPortfolioAnalyticsAdapter implements IPortfolioAnalyticsPort 
           h.asset_id,
           h.symbol,
           CAST(h.total_qty AS VARCHAR) AS total_qty,
+          CAST(h.trusted_qty AS VARCHAR) AS trusted_qty,
+          h.trusted_lot_count,
+          h.excluded_lot_count,
+          h.untrusted_flags,
           -- The one money expression here that stays DOUBLE, and by engine constraint rather
           -- than by choice: DECIMAL / DECIMAL returns DOUBLE in DuckDB and cannot be made
           -- exact. It is therefore bounded explicitly at twelve places instead of being left
           -- to float formatting. This is a display figure only — the cost basis is
           -- total_cost_fiat, which is exact above, and nothing derives a basis or a tax
           -- figure from this column.
-          CAST(CAST(PRINTF('%.12f', CAST(h.total_cost_fiat AS DOUBLE) / CAST(h.total_qty AS DOUBLE)) AS DECIMAL(38,18)) AS VARCHAR) AS avg_unit_cost,
+          CASE
+              WHEN h.trusted_lot_count > 0 AND h.trusted_qty > CAST(0 AS DECIMAL(38,18))
+                  THEN CAST(CAST(PRINTF('%.12f', CAST(h.total_cost_fiat AS DOUBLE) / CAST(h.trusted_qty AS DOUBLE)) AS DECIMAL(38,18)) AS VARCHAR)
+              ELSE NULL
+          END AS avg_unit_cost,
           CAST(h.total_cost_fiat AS VARCHAR) AS total_cost_fiat,
           CAST(h.native_cost_fiat AS VARCHAR) AS native_cost_fiat,
           h.currency,
           h.portfolio_locations,
           CAST(lp.close AS VARCHAR) AS live_price,
-          CAST(CAST(
-              CAST(CAST(lp.close AS DECIMAL(38,18)) * COALESCE(pfx.rate, CAST(1 AS DECIMAL(18,12))) AS DECIMAL(38,18))
-              * CAST(h.total_qty AS DECIMAL(22,8))
-          AS DECIMAL(38,18)) AS VARCHAR) AS current_value_fiat,
-          -- Derived from the two converted terms above rather than converted itself. Unrealized PnL
-          -- is definitionally value minus basis, and those two convert at different dates — the
-          -- basis at acquisition, the value at the latest rate. Converting the difference separately
-          -- would apply a third rate and the three figures would not reconcile on screen.
-          CAST(CAST(
-              CAST(
+          CASE
+              WHEN lp.close IS NULL OR (lp.currency IS NOT NULL AND lp.currency <> $1 AND pfx.rate IS NULL)
+                  THEN NULL
+              ELSE CAST(CAST(
                   CAST(CAST(lp.close AS DECIMAL(38,18)) * COALESCE(pfx.rate, CAST(1 AS DECIMAL(18,12))) AS DECIMAL(38,18))
                   * CAST(h.total_qty AS DECIMAL(22,8))
-              AS DECIMAL(38,18))
-              - CAST(h.total_cost_fiat AS DECIMAL(38,18))
-          AS DECIMAL(38,18)) AS VARCHAR) AS unrealized_pnl_fiat,
+              AS DECIMAL(38,18)) AS VARCHAR)
+          END AS current_value_fiat,
+          CASE
+              WHEN h.trusted_lot_count = 0
+                OR lp.close IS NULL
+                OR (lp.currency IS NOT NULL AND lp.currency <> $1 AND pfx.rate IS NULL)
+                  THEN NULL
+              ELSE CAST(CAST(
+                  CAST(CAST(lp.close AS DECIMAL(38,18)) * COALESCE(pfx.rate, CAST(1 AS DECIMAL(18,12))) AS DECIMAL(38,18))
+                  * CAST(h.trusted_qty AS DECIMAL(22,8))
+              AS DECIMAL(38,18)) AS VARCHAR)
+          END AS trusted_value_fiat,
+          -- Derived from the two converted terms over the matched trustworthy subset rather than
+          -- converted itself. Unrealized PnL is definitionally trusted value minus trusted basis,
+          -- and those two convert at different dates — the basis at acquisition, the value at the
+          -- latest rate.
+          CASE
+              WHEN h.trusted_lot_count = 0
+                OR lp.close IS NULL
+                OR (lp.currency IS NOT NULL AND lp.currency <> $1 AND pfx.rate IS NULL)
+                  THEN NULL
+              ELSE CAST(CAST(
+                  CAST(
+                      CAST(CAST(lp.close AS DECIMAL(38,18)) * COALESCE(pfx.rate, CAST(1 AS DECIMAL(18,12))) AS DECIMAL(38,18))
+                      * CAST(h.trusted_qty AS DECIMAL(22,8))
+                  AS DECIMAL(38,18))
+                  - CAST(h.total_cost_fiat AS DECIMAL(38,18))
+              AS DECIMAL(38,18)) AS VARCHAR)
+          END AS unrealized_pnl_fiat,
           CAST(h.basis_rate_date AS VARCHAR) AS basis_rate_date,
           h.fiat_currency,
           h.basis_rate,
@@ -237,27 +304,44 @@ export class DuckDbPortfolioAnalyticsAdapter implements IPortfolioAnalyticsPort 
     `;
 
     const results = await this.db.queryMany<RawHoldingsRow>(sql, params);
-    return results.map((r) => ({
-      assetId: r.asset_id,
-      symbol: r.symbol,
-      totalQty: r.total_qty,
-      avgUnitCost: r.avg_unit_cost,
-      totalCostFiat: r.total_cost_fiat,
-      costBasis: toConvertedAmount({
-        amount: r.total_cost_fiat,
-        nativeAmount: r.native_cost_fiat,
-        nativeCurrency: r.fiat_currency,
-        requested: displayCurrency,
-        rate: r.basis_rate,
-        rateDate: r.basis_rate_date,
-        unconvertible: r.unconvertible === true,
-      }),
-      currency: displayCurrency,
-      portfolioLocations: parseStringArray(r.portfolio_locations),
-      livePrice: r.live_price ?? undefined,
-      currentValueFiat: r.current_value_fiat ?? undefined,
-      unrealizedPnlFiat: r.unrealized_pnl_fiat ?? undefined,
-    }));
+    return results.map((r) => {
+      const trustedLotCount = Number(r.trusted_lot_count ?? 0);
+      const excludedLotCount = Number(r.excluded_lot_count ?? 0);
+      const basisTrust = buildHoldingBasisTrust(
+        trustedLotCount,
+        excludedLotCount,
+        r.untrusted_flags,
+      );
+      const isUntrusted = basisTrust.kind === 'UNTRUSTED';
+
+      return {
+        assetId: r.asset_id,
+        symbol: r.symbol,
+        totalQty: r.total_qty,
+        trustedQty: isUntrusted ? '0' : r.trusted_qty,
+        trustedValueFiat: isUntrusted ? null : (r.trusted_value_fiat ?? undefined),
+        avgUnitCost: isUntrusted ? null : r.avg_unit_cost,
+        totalCostFiat: isUntrusted ? null : r.total_cost_fiat,
+        costBasis:
+          isUntrusted || r.total_cost_fiat === null || r.native_cost_fiat === null
+            ? null
+            : toConvertedAmount({
+                amount: r.total_cost_fiat,
+                nativeAmount: r.native_cost_fiat,
+                nativeCurrency: r.fiat_currency,
+                requested: displayCurrency,
+                rate: r.basis_rate,
+                rateDate: r.basis_rate_date,
+                unconvertible: r.unconvertible === true,
+              }),
+        basisTrust,
+        currency: displayCurrency,
+        portfolioLocations: parseStringArray(r.portfolio_locations),
+        livePrice: r.live_price ?? undefined,
+        currentValueFiat: r.current_value_fiat ?? undefined,
+        unrealizedPnlFiat: isUntrusted ? null : (r.unrealized_pnl_fiat ?? undefined),
+      };
+    });
   }
 
   public async getDerivativesPnl(

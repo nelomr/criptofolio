@@ -24,6 +24,7 @@ function emptyResponse(): PortfolioSummaryResponse {
     metrics: {
       rates_incomplete: false,
       prices_incomplete: false,
+      excluded_flagged_lots: 0,
       total_equity_fiat: '0.00',
       total_cost_basis_fiat: '0.00',
       total_realized_pnl_fiat: '0.00',
@@ -168,9 +169,12 @@ describe('portfolio_summary tool — aggregates over the valued holdings', () =>
       id,
       symbol: id.toUpperCase(),
       amount: '1',
+      trusted_amount: '1',
+      trusted_value_fiat: value ?? null,
       avg_price_fiat: cost,
       cost_basis_fiat: cost,
       cost_basis: { kind: 'NATIVE', amount: cost, currency: 'EUR' },
+      basis_trust: { kind: 'TRUSTED' },
       current_value_fiat: value,
       currency: 'EUR',
       portfolio_locations: [],
@@ -186,6 +190,7 @@ describe('portfolio_summary tool — aggregates over the valued holdings', () =>
       metrics: {
         rates_incomplete: false,
         prices_incomplete: false,
+        excluded_flagged_lots: 0,
         total_equity_fiat: '999.00',
         total_cost_basis_fiat: '888.00',
         total_realized_pnl_fiat: '12.34',
@@ -285,6 +290,122 @@ describe('portfolio_summary tool — aggregates over the valued holdings', () =>
 
       expect(metricsOf(response).totalRealizedPnlFiat).toBe(realized);
     }
+  });
+
+  it('retains priced UNTRUSTED holdings in ranked and totalEquityFiat while matching cost basis and unrealized PnL strictly over trustworthy lots', () => {
+    const response = responseOf(
+      [
+        holding('btc', '120000.00', '50000.00', {
+          amount: '2',
+          trusted_amount: '1',
+          trusted_value_fiat: '60000.00',
+          avg_price_fiat: '50000.00',
+          unrealized_pnl_fiat: '10000.00',
+          basis_trust: { kind: 'PARTIAL', excludedLotCount: 1, flags: ['MISSING_PRICE'] },
+        }),
+        holding('hbar', '250.00', '0.00', {
+          amount: '1250',
+          trusted_amount: '0',
+          trusted_value_fiat: null,
+          avg_price_fiat: null,
+          cost_basis_fiat: null,
+          cost_basis: null,
+          unrealized_pnl_fiat: null,
+          basis_trust: { kind: 'UNTRUSTED', excludedLotCount: 2, flags: ['MISSING_PRICE', 'NEGATIVE_COST_BASIS'] },
+        }),
+      ],
+      { excluded_flagged_lots: 3, total_realized_pnl_fiat: '100.00' },
+    );
+
+    const result = buildPortfolioSummaryToolResult(response, { topNHoldings: 15, maxChars: 4000 });
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') throw new Error('expected ok');
+
+    expect(result.payload.ranked.map((h) => h.symbol)).toEqual(['BTC', 'HBAR']);
+    expect(result.payload.unvalued).toHaveLength(0);
+    expect(result.payload.metrics.pricesIncomplete).toBe(false);
+    expect(result.payload.metrics.ratesIncomplete).toBe(false);
+    expect(result.payload.metrics.excludedFlaggedLots).toBe(3);
+    expect(result.payload.metrics.totalEquityFiat).toBe('120250.00');
+    expect(result.payload.metrics.totalCostBasisFiat).toBe('50000.00');
+    expect(result.payload.metrics.totalUnrealizedPnlFiat).toBe('10000.00');
+    expect(result.payload.metrics.totalPnlFiat).toBe('10100.00');
+
+    const hbar = result.payload.ranked.find((h) => h.symbol === 'HBAR');
+    expect(hbar?.currentValueFiat).toBe('250.00');
+    expect(hbar?.avgPriceFiat).toBeNull();
+    expect(hbar?.costBasisFiat).toBeNull();
+    expect(hbar?.unrealizedPnlFiat).toBeNull();
+    expect(hbar?.basisTrust).toEqual({
+      kind: 'UNTRUSTED',
+      excludedLotCount: 2,
+      flags: ['MISSING_PRICE', 'NEGATIVE_COST_BASIS'],
+    });
+    expect(() => portfolioSummaryToolOutputSchema.parse(result)).not.toThrow();
+  });
+
+  it('withholds totalCostBasisFiat, totalUnrealizedPnlFiat, and totalPnlFiat as null when all priced holdings are UNTRUSTED', () => {
+    const response = responseOf(
+      [
+        holding('hbar', '250.00', '0.00', {
+          amount: '1250',
+          trusted_amount: '0',
+          trusted_value_fiat: null,
+          avg_price_fiat: null,
+          cost_basis_fiat: null,
+          cost_basis: null,
+          unrealized_pnl_fiat: null,
+          basis_trust: { kind: 'UNTRUSTED', excludedLotCount: 1, flags: ['MISSING_PRICE'] },
+        }),
+      ],
+      { excluded_flagged_lots: 1, total_realized_pnl_fiat: '50.00' },
+    );
+
+    const result = buildPortfolioSummaryToolResult(response, CONFIG);
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') throw new Error('expected ok');
+
+    expect(result.payload.metrics.totalEquityFiat).toBe('250.00');
+    expect(result.payload.metrics.totalCostBasisFiat).toBeNull();
+    expect(result.payload.metrics.totalUnrealizedPnlFiat).toBeNull();
+    expect(result.payload.metrics.totalPnlFiat).toBeNull();
+    expect(result.payload.metrics.excludedFlaggedLots).toBe(1);
+    expect(() => portfolioSummaryToolOutputSchema.parse(result)).not.toThrow();
+  });
+
+  it('fits a 40-holding portfolio with unvalued, PARTIAL, and UNTRUSTED holdings inside the 4000-character metered budget', () => {
+    const base = buildFortyHoldingFixtureWithUnvalued();
+    const holdings = base.holdings.map((h, i) => {
+      if (i === 0) {
+        return {
+          ...h,
+          basis_trust: { kind: 'PARTIAL' as const, excludedLotCount: 1, flags: ['MISSING_PRICE' as const] },
+        };
+      }
+      if (i === 1) {
+        return {
+          ...h,
+          trusted_amount: '0',
+          trusted_value_fiat: null,
+          avg_price_fiat: null,
+          cost_basis_fiat: null,
+          cost_basis: null,
+          unrealized_pnl_fiat: null,
+          basis_trust: { kind: 'UNTRUSTED' as const, excludedLotCount: 2, flags: ['NEGATIVE_COST_BASIS' as const] },
+        };
+      }
+      return h;
+    });
+    const response: PortfolioSummaryResponse = {
+      metrics: { ...base.metrics, excluded_flagged_lots: 3 },
+      holdings,
+    };
+
+    const result = buildPortfolioSummaryToolResult(response, CONFIG);
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') throw new Error('expected ok');
+    expect(JSON.stringify(result.payload).length).toBeLessThanOrEqual(4000);
+    expect(() => portfolioSummaryToolOutputSchema.parse(result)).not.toThrow();
   });
 });
 

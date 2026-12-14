@@ -84,24 +84,40 @@ A hypothetical unit price SHALL be parsed with `scenarioPriceSchema`, which is `
 - **THEN** the result is `computed` with `positionValue` `0` and a negative `deltaVsCurrent`
 
 ### Requirement: Breakeven Price Is The Average Unit Cost
-`breakevenPrice` SHALL accept a symbol and return exactly one of: `computed` (`avgUnitCost`, being cost basis divided by quantity), `not_held`, `unconvertible_cost_basis`, or `zero_quantity`. `unconvertible_cost_basis` SHALL be returned when `isConvertible(cost_basis)` is false for the holding. The quantity-is-zero check SHALL precede the division.
+(Previously: returned `computed`, `not_held`, `unconvertible_cost_basis`, or `zero_quantity`, dividing raw `costBasisFiat` by total quantity even when open lots had untrusted or partial cost basis.)
 
-#### Scenario: Computed outcome
-- **WHEN** the holding has convertible cost basis `30000` and quantity `2`
-- **THEN** the result is `computed` with `avgUnitCost` `15000`
+`breakevenPrice` SHALL accept a symbol and return exactly one of: `computed` (`avgUnitCost` computed over trustworthy open lots, carrying `basisTrust`), `not_held`, `unconvertible_cost_basis`, `untrusted_cost_basis` (carrying `symbol`, `currency`, `excludedLotCount`, and `flags`), or `zero_quantity`. `unconvertible_cost_basis` SHALL be returned when `isConvertible(cost_basis)` is false. `untrusted_cost_basis` SHALL be returned when the holding's `basisTrust.kind === 'UNTRUSTED'`, without dividing `0` by quantity. For `PARTIAL` holdings, `avgUnitCost` SHALL divide trustworthy cost basis by trustworthy quantity and preserve `basisTrust` so callers see excluded lot counts. `GetPortfolioScenarioUseCase` SHALL pass holding `basisTrust` and matched trustworthy figures into `ScenarioHolding` without performing arithmetic. The quantity-is-zero check SHALL precede division.
+
+#### Scenario: Computed outcome for a trusted holding
+- **GIVEN** a `TRUSTED` holding has convertible cost basis `30000` and quantity `2`
+- **WHEN** `breakevenPrice` runs
+- **THEN** the result MUST be `computed` with `avgUnitCost` `'15000'` and `basisTrust = { kind: 'TRUSTED' }`
+
+#### Scenario: Partial holding computes breakeven over trustworthy lots only
+- **GIVEN** a `PARTIAL` holding has 1 trustworthy BTC with cost basis `50000` and 1 `MISSING_PRICE` BTC
+- **WHEN** `breakevenPrice` runs
+- **THEN** the result MUST be `computed` with `avgUnitCost` `'50000'` (never diluted to `'25000'`) and `basisTrust = { kind: 'PARTIAL', excludedLotCount: 1, flags: ['MISSING_PRICE'] }`
+
+#### Scenario: Untrusted holding returns untrusted_cost_basis arm
+- **GIVEN** an `UNTRUSTED` holding has 2 open lots flagged `MISSING_PRICE` and `NEGATIVE_COST_BASIS`
+- **WHEN** `breakevenPrice` runs
+- **THEN** the result MUST be `untrusted_cost_basis` carrying `symbol`, `currency`, `excludedLotCount: 2`, and both flags
+- **AND** no `avgUnitCost` MUST be present and the cost basis MUST NOT be treated as `'0'`
 
 #### Scenario: Symbol not held
-- **WHEN** the symbol matches no holding
-- **THEN** the result is `not_held` carrying the symbol
+- **GIVEN** the requested symbol matches no holding in the ledger
+- **WHEN** `breakevenPrice` runs
+- **THEN** the result MUST be `not_held` carrying the symbol
 
 #### Scenario: Cost basis cannot be converted
-- **WHEN** the holding's cost basis is `UNCONVERTIBLE`
-- **THEN** the result is `unconvertible_cost_basis`, no `avgUnitCost` is present, and the cost basis is never treated as `0`
+- **GIVEN** the holding's cost basis is `UNCONVERTIBLE`
+- **WHEN** `breakevenPrice` runs
+- **THEN** the result MUST be `unconvertible_cost_basis`, no `avgUnitCost` MUST be present, and the cost basis MUST NEVER be treated as `'0'`
 
 #### Scenario: Zero quantity
-- **WHEN** the holding's quantity is zero
-- **THEN** the result is `zero_quantity` and no division is performed
-
+- **GIVEN** the holding's trustworthy quantity is zero on a non-untrusted holding
+- **WHEN** `breakevenPrice` runs
+- **THEN** the result MUST be `zero_quantity` and no division MUST be performed
 ### Requirement: Portfolio Shock Applies A Uniform Or Per-Asset Percentage
 `applyShock` SHALL accept an input that is a union `{ kind: 'uniform', pct }` or `{ kind: 'per_asset', shocks: [{ symbol, pct }] }` (the 1 to 25 entry bound is enforced upstream by the input schema), and return exactly one of: `computed` (per-asset shocked values, `totalBefore`, `totalAfter`, `delta`, `unvaluedSymbols`) or `empty_portfolio`. In `per_asset`, a held asset not listed SHALL be held at 0%, and a listed symbol that is not held SHALL be returned in `notHeld`. Unvalued holdings SHALL be excluded from the totals and listed in `unvaluedSymbols`, never shocked as zero.
 

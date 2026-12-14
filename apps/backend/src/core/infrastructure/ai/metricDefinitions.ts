@@ -19,8 +19,8 @@ export const METRIC_DEFINITIONS: Record<MetricId, MetricDefinition> = {
     producedBy: 'portfolio_summary',
   },
   cost_basis: {
-    en: 'What the user paid for the assets they still hold, expressed in the display currency: the remaining purchase cost of the open lots under first-in first-out matching.',
-    es: 'Lo que el usuario pagó por los activos que aún conserva, expresado en la moneda de visualización: el coste de compra restante de los lotes abiertos con el método primero en entrar, primero en salir.',
+    en: 'What the user paid for the trustworthy open lots they still hold, expressed in the display currency: the remaining purchase cost of open lots whose basis is trustworthy under first-in first-out matching. Open lots flagged with a missing or invalid cost basis are excluded and counted as excluded flagged lots; when no trustworthy open lots remain, cost basis is withheld rather than shown as zero.',
+    es: 'Lo que el usuario pagó por los lotes abiertos fiables que aún conserva, expresado en la moneda de visualización: el coste de compra restante de los lotes abiertos cuyo coste base es fiable con el método primero en entrar, primero en salir. Los lotes abiertos marcados con un coste base ausente o inválido se excluyen y se contabilizan como lotes marcados excluidos; cuando no quedan lotes abiertos fiables, el coste base se omite en lugar de mostrarse como cero.',
     producedBy: 'portfolio_summary',
   },
   realized_pnl: {
@@ -29,8 +29,8 @@ export const METRIC_DEFINITIONS: Record<MetricId, MetricDefinition> = {
     producedBy: 'portfolio_summary',
   },
   unrealized_pnl: {
-    en: 'Profit or loss on assets still held: the current value of the valued holdings minus their cost basis. It becomes realized only when the assets are disposed of.',
-    es: 'El beneficio o pérdida de los activos que aún se conservan: el valor actual de las posiciones valoradas menos su coste base. Solo se materializa cuando se transmiten los activos.',
+    en: 'Profit or loss on trustworthy open lots still held: the current market value of the matched trustworthy open lots minus their cost basis. Open lots with flagged untrusted basis remain in total equity when priced, but are excluded from unrealized profit or loss so unknown cost basis is never treated as zero; when no trustworthy open lots exist, it is withheld. It becomes realized only when the assets are disposed of.',
+    es: 'El beneficio o pérdida de los lotes abiertos fiables que aún se conservan: el valor de mercado actual de los lotes abiertos fiables emparejados menos su coste base. Los lotes abiertos con coste base marcado como no fiable permanecen en el patrimonio total cuando tienen precio, pero se excluyen del beneficio o pérdida no realizado para que un coste base desconocido nunca se trate como cero; cuando no existen lotes abiertos fiables, se omite. Solo se materializa cuando se transmiten los activos.',
     producedBy: 'portfolio_summary',
   },
   max_drawdown: {
@@ -69,8 +69,8 @@ export const METRIC_DEFINITIONS: Record<MetricId, MetricDefinition> = {
     producedBy: 'concentration_risk',
   },
   breakeven_price: {
-    en: 'The price per unit at which selling a whole holding would neither gain nor lose: its cost basis divided by the quantity held. It ignores fees and taxes on the sale.',
-    es: 'El precio por unidad al que vender una posición completa no daría ni ganancia ni pérdida: su coste base dividido por la cantidad conservada. No tiene en cuenta comisiones ni impuestos de la venta.',
+    en: 'The price per unit at which selling the trustworthy open lots of a holding would neither gain nor lose: its trustworthy cost basis divided by the trustworthy quantity held. Flagged untrusted lots are excluded; if no trustworthy open lots exist, breakeven price is withheld instead of computed from zero. It ignores fees and taxes on the sale.',
+    es: 'El precio por unidad al que vender los lotes abiertos fiables de una posición no daría ni ganancia ni pérdida: su coste base fiable dividido por la cantidad fiable conservada. Los lotes marcados como no fiables se excluyen; si no existen lotes abiertos fiables, el precio de equilibrio se omite en lugar de calcularse desde cero. No tiene en cuenta comisiones ni impuestos de la venta.',
     producedBy: 'breakeven_price',
   },
   rates_incomplete: {

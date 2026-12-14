@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject } from 'vue'
+import { computed, inject } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { CRYPTO_METRICS_PORT_KEY } from '@/core/injectionKeys'
 import KpiCard from './KpiCard.vue'
@@ -21,12 +21,51 @@ const { data, isLoading, error } = useQuery({
   query: () => cryptoMetricsPort.getKpis(),
 })
 
-// Format helpers
-const formatFiat = (val?: number) => formatCurrency(val ?? 0)
-const formatPercent = (val?: number) => {
+const WITHHELD = '—'
+
+// Format helpers — non-nullable for always-present figures, nullable for basis-dependent KPIs
+const formatFiat = (val?: number | null, currency?: string) => formatCurrency(val ?? 0, currency)
+const formatNullableFiat = (val?: number | null, currency?: string) =>
+  val === null || val === undefined ? WITHHELD : formatCurrency(val, currency)
+const formatPercent = (val?: number | null) => {
   const v = val ?? 0
   return `${v > 0 ? '+' : ''}${v.toFixed(2)}%`
 }
+const formatNullablePercent = (val?: number | null) => {
+  if (val === null || val === undefined) return WITHHELD
+  return `${val > 0 ? '+' : ''}${val.toFixed(2)}%`
+}
+
+const roiFiatValue = computed<number | null>(() => {
+  if (!data.value) return null
+  if (data.value.totalRoiFiat !== undefined) return data.value.totalRoiFiat
+  if (data.value.totalUnrealizedPnlFiat !== undefined) return data.value.totalUnrealizedPnlFiat
+  return null
+})
+
+const roiPercentValue = computed<number | null>(() => {
+  if (!data.value) return null
+  return data.value.totalRoiPercent ?? null
+})
+
+const investedValue = computed<number | null>(() => {
+  if (!data.value) return null
+  if (data.value.investedFiat !== undefined) return data.value.investedFiat
+  if (data.value.totalCostBasisFiat !== undefined) return data.value.totalCostBasisFiat
+  return null
+})
+
+const excludedFlaggedLots = computed(() => data.value?.excludedFlaggedLots ?? 0)
+const excludedLotsWarning = computed(() =>
+  excludedFlaggedLots.value > 0
+    ? t('metrics.excluded_flagged_lots', { count: String(excludedFlaggedLots.value) })
+    : undefined,
+)
+const excludedLotsTooltip = computed(() =>
+  excludedFlaggedLots.value > 0
+    ? t('metrics.excluded_flagged_lots_tooltip', { count: String(excludedFlaggedLots.value) })
+    : undefined,
+)
 </script>
 
 <template>
@@ -43,15 +82,32 @@ const formatPercent = (val?: number) => {
     <!-- 1. ROI / Equity -->
     <KpiCard
       :label="t('metrics.roi_total_label')"
-      :topValue="formatPercent(data.totalRoiPercent)"
-      :topValueClass="(data.totalRoiPercent ?? 0) > 0 ? 'text-profit' : 'text-loss'"
-      :mainValue="formatFiat(data.totalRoiFiat ?? data.totalUnrealizedPnlFiat)"
-      :mainValueClass="(data.totalRoiFiat ?? data.totalUnrealizedPnlFiat ?? 0) >= 0 ? 'text-profit' : 'text-loss'"
-      :deltaValue="formatFiat(data.delta24hFiat)"
+      :topValue="formatNullablePercent(roiPercentValue)"
+      :topValueClass="
+        roiPercentValue === null
+          ? 'text-muted-foreground'
+          : roiPercentValue > 0
+            ? 'text-profit'
+            : roiPercentValue < 0
+              ? 'text-loss'
+              : 'text-muted-foreground'
+      "
+      :mainValue="formatNullableFiat(roiFiatValue, data.currency)"
+      :mainValueClass="
+        roiFiatValue === null
+          ? 'text-muted-foreground'
+          : roiFiatValue >= 0
+            ? 'text-profit'
+            : 'text-loss'
+      "
+      :deltaValue="formatFiat(data.delta24hFiat, data.currency)"
       :deltaDirection="(data.delta24hFiat ?? 0) >= 0 ? 'up' : 'down'"
       :deltaDesc="t('metrics.roi_delta_desc')"
       :subLabel="t('metrics.invested_label')"
-      :subValue="formatFiat(data.investedFiat ?? data.totalCostBasisFiat)"
+      :subValue="formatNullableFiat(investedValue, data.currency)"
+      :subValueClass="investedValue === null ? 'text-muted-foreground' : undefined"
+      :warningNote="excludedLotsWarning"
+      :warningTooltip="excludedLotsTooltip"
     />
 
     <!-- 2. Drawdown -->

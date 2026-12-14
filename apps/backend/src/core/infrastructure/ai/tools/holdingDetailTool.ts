@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { createTool } from '@mastra/core/tools';
-import { upperCasedSymbolSchema } from '@criptofolio/shared-types';
+import { holdingBasisTrustSchema, upperCasedSymbolSchema } from '@criptofolio/shared-types';
 import type {
   GetPortfolioSummaryUseCase,
   PortfolioSummaryResponse,
@@ -19,8 +19,18 @@ import { enforceBudget, type EnforceBudgetResult, type RunBudgetTracker } from '
 export const holdingDetailToolInputSchema = z.object({ symbol: upperCasedSymbolSchema }).strict();
 
 const holdingDetailPayloadSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('valued'), holding: rankedHoldingSchema }).strict(),
-  z.object({ kind: z.literal('unvalued'), holding: unvaluedHoldingSchema }).strict(),
+  z
+    .object({
+      kind: z.literal('valued'),
+      holding: rankedHoldingSchema.extend({ basisTrust: holdingBasisTrustSchema }).strict(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('unvalued'),
+      holding: unvaluedHoldingSchema.extend({ basisTrust: holdingBasisTrustSchema }).strict(),
+    })
+    .strict(),
   z.object({ kind: z.literal('not_held'), symbol: z.string() }).strict(),
 ]);
 
@@ -59,8 +69,14 @@ export function buildHoldingDetailToolResult(
     const value = resolvedValueOf(holding);
     payload =
       value === undefined
-        ? { kind: 'unvalued', holding: toUnvaluedSummary(holding) }
-        : { kind: 'valued', holding: toRankedSummary(holding, value) };
+        ? {
+            kind: 'unvalued',
+            holding: { ...toUnvaluedSummary(holding, true), basisTrust: holding.basis_trust },
+          }
+        : {
+            kind: 'valued',
+            holding: { ...toRankedSummary(holding, value, true), basisTrust: holding.basis_trust },
+          };
   }
 
   return enforceBudget(payload, config.maxChars, config.runBudgetTracker);

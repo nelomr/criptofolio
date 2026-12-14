@@ -22,9 +22,11 @@ describe('[Strict TDD] GetPortfolioSummaryUseCase', () => {
           assetId: 'asset-btc',
           symbol: 'BTC',
           totalQty: '2.0',
+          trustedQty: '2.0',
           avgUnitCost: '30000.00',
           totalCostFiat: '60000.00',
           costBasis: { kind: 'NATIVE', amount: '60000.00', currency: 'USD' },
+          basisTrust: { kind: 'TRUSTED' },
           currency: 'USD',
           portfolioLocations: ['Binance'],
         },
@@ -39,6 +41,8 @@ describe('[Strict TDD] GetPortfolioSummaryUseCase', () => {
 
     const mockMetricsPort: IMetricsPort = {
       getKpis: vi.fn().mockResolvedValue({
+        ratesIncomplete: false,
+        pricesIncomplete: false,
         totalEquity: '100000.00',
         totalCostBasis: '60000.00',
         totalUnrealizedPnl: '40000.00',
@@ -48,6 +52,7 @@ describe('[Strict TDD] GetPortfolioSummaryUseCase', () => {
         annualizedVolatility: '0.25',
         sharpeRatio: '1.50',
         currency: 'USD',
+        excludedFlaggedLots: 0,
       }),
       getPerformanceHistory: vi.fn().mockResolvedValue([]),
       getAssetAllocation: vi.fn().mockResolvedValue([]),
@@ -102,8 +107,11 @@ describe('[Strict TDD] GetPortfolioSummaryUseCase', () => {
           assetId: 'asset-eth',
           symbol: 'ETH',
           totalQty: '10.0',
+          trustedQty: '10.0',
           avgUnitCost: '1500.00',
           totalCostFiat: '15000.00',
+          costBasis: { kind: 'NATIVE', amount: '15000.00', currency: 'EUR' },
+          basisTrust: { kind: 'TRUSTED' },
           currency: 'EUR',
         },
       ]),
@@ -153,6 +161,8 @@ describe('[Strict TDD] GetPortfolioSummaryUseCase', () => {
 
     const mockMetricsPort: IMetricsPort = {
       getKpis: vi.fn().mockResolvedValue({
+        ratesIncomplete: false,
+        pricesIncomplete: false,
         totalEquity: '4800.00',
         totalCostBasis: '1250.00',
         totalUnrealizedPnl: UNREALIZED,
@@ -162,6 +172,7 @@ describe('[Strict TDD] GetPortfolioSummaryUseCase', () => {
         annualizedVolatility: '0.0000',
         sharpeRatio: '0.0000',
         currency: 'EUR',
+        excludedFlaggedLots: 0,
       }),
       getPerformanceHistory: vi.fn().mockResolvedValue([]),
       getAssetAllocation: vi.fn().mockResolvedValue([]),
@@ -188,12 +199,12 @@ describe('[Strict TDD] GetPortfolioSummaryUseCase', () => {
 
     const expectedTotal = new Decimal(REALIZED).plus(UNREALIZED);
     expect(
-      new Decimal(summary.metrics.total_pnl_fiat).equals(expectedTotal),
+      new Decimal(summary.metrics.total_pnl_fiat!).equals(expectedTotal),
       `total_pnl_fiat was ${summary.metrics.total_pnl_fiat}, expected ${expectedTotal.toFixed()}`,
     ).toBe(true);
 
     expect(
-      new Decimal(summary.metrics.total_pnl_fiat).equals(summary.metrics.total_unrealized_pnl_fiat),
+      new Decimal(summary.metrics.total_pnl_fiat!).equals(summary.metrics.total_unrealized_pnl_fiat!),
       'total_pnl_fiat is a copy of total_unrealized_pnl_fiat, so realized PnL was dropped',
     ).toBe(false);
   });
@@ -215,9 +226,11 @@ describe('[Strict TDD] GetPortfolioSummaryUseCase', () => {
       assetId: 'asset-btc',
       symbol: 'BTC',
       totalQty: '2',
+      trustedQty: '2',
       avgUnitCost: '30000.00',
       totalCostFiat: '60000.00',
       costBasis: { kind: 'NATIVE', amount: '60000.00', currency: 'EUR' },
+      basisTrust: { kind: 'TRUSTED' },
       currency: 'EUR',
     };
 
@@ -251,6 +264,140 @@ describe('[Strict TDD] GetPortfolioSummaryUseCase', () => {
       const btc = summary.holdings[0]!;
       expect(btc.current_value_fiat).toBe('185.00');
       expect(btc.live_price).toBe('100');
+    });
+  });
+
+  describe('cost-basis trust mapping and matched-lot valuation', () => {
+    it('computes PARTIAL holding unrealized PnL over trustedQty while keeping full current_value_fiat', async () => {
+      const mockAnalyticsPort: IPortfolioAnalyticsPort = {
+        getHoldingsSnapshot: vi.fn().mockResolvedValue([
+          {
+            assetId: 'asset-eth',
+            symbol: 'ETH',
+            totalQty: '2',
+            trustedQty: '1',
+            avgUnitCost: '2000.00',
+            totalCostFiat: '2000.00',
+            costBasis: { kind: 'NATIVE', amount: '2000.00', currency: 'EUR' },
+            basisTrust: {
+              kind: 'PARTIAL',
+              excludedLotCount: 1,
+              flags: ['MISSING_FX_RATE'],
+            },
+            currency: 'EUR',
+            portfolioLocations: ['Kraken'],
+          },
+        ]),
+        getDerivativesPnl: vi.fn().mockResolvedValue([]),
+      };
+
+      const useCase = new GetPortfolioSummaryUseCase(mockAnalyticsPort, fakeFreshnessService);
+      const summary = await useCase.execute({
+        targetCurrency: 'EUR',
+        livePrices: new Map([['ETH', '3000.00']]),
+      });
+
+      const eth = summary.holdings[0]!;
+      expect(eth.amount).toBe('2');
+      expect(eth.trusted_amount).toBe('1');
+      expect(eth.current_value_fiat).toBe('6000.00');
+      expect(eth.trusted_value_fiat).toBe('3000.00');
+      expect(eth.cost_basis_fiat).toBe('2000.00');
+      expect(eth.avg_price_fiat).toBe('2000.00');
+      expect(eth.unrealized_pnl_fiat).toBe('1000.00');
+      expect(eth.basis_trust).toEqual({
+        kind: 'PARTIAL',
+        excludedLotCount: 1,
+        flags: ['MISSING_FX_RATE'],
+      });
+
+      expect(summary.metrics.total_equity_fiat).toBe('6000.00');
+      expect(summary.metrics.total_cost_basis_fiat).toBe('2000.00');
+      expect(summary.metrics.total_unrealized_pnl_fiat).toBe('1000.00');
+      expect(summary.metrics.excluded_flagged_lots).toBe(1);
+    });
+
+    it('preserves null basis and PnL (no 0 fallback) on UNTRUSTED holdings while computing market value', async () => {
+      const mockAnalyticsPort: IPortfolioAnalyticsPort = {
+        getHoldingsSnapshot: vi.fn().mockResolvedValue([
+          {
+            assetId: 'asset-hbar',
+            symbol: 'HBAR',
+            totalQty: '1250',
+            trustedQty: '0',
+            trustedValueFiat: null,
+            avgUnitCost: null,
+            totalCostFiat: null,
+            costBasis: null,
+            unrealizedPnlFiat: null,
+            basisTrust: {
+              kind: 'UNTRUSTED',
+              excludedLotCount: 1,
+              flags: ['MISSING_PRICE'],
+            },
+            currency: 'EUR',
+            portfolioLocations: ['Binance'],
+          },
+        ]),
+        getDerivativesPnl: vi.fn().mockResolvedValue([]),
+      };
+
+      const mockMetricsPort: IMetricsPort = {
+        getKpis: vi.fn().mockResolvedValue({
+          ratesIncomplete: false,
+          pricesIncomplete: false,
+          totalEquity: '250.00',
+          totalCostBasis: null,
+          totalUnrealizedPnl: null,
+          totalRealizedPnl: '50.00',
+          allTimeHigh: '250.00',
+          maxDrawdownPct: '0.0000',
+          annualizedVolatility: '0.0000',
+          sharpeRatio: '0.0000',
+          currency: 'EUR',
+          totalRoiFiat: null,
+          totalRoiPercent: null,
+          excludedFlaggedLots: 1,
+        }),
+        getPerformanceHistory: vi.fn().mockResolvedValue([]),
+        getAssetAllocation: vi.fn().mockResolvedValue([]),
+        getVolatilityHeatmap: vi.fn().mockResolvedValue([]),
+        getRiskMetrics: vi.fn(),
+        getDrawdownCurve: vi.fn().mockResolvedValue([]),
+      };
+
+      const useCase = new GetPortfolioSummaryUseCase(
+        mockAnalyticsPort,
+        fakeFreshnessService,
+        undefined,
+        mockMetricsPort,
+      );
+
+      const summary = await useCase.execute({
+        targetCurrency: 'EUR',
+        livePrices: new Map([['HBAR', '0.20']]),
+      });
+
+      const hbar = summary.holdings[0]!;
+      expect(hbar.current_value_fiat).toBe('250.00');
+      expect(hbar.live_price).toBe('0.20');
+      expect(hbar.trusted_amount).toBe('0');
+      expect(hbar.trusted_value_fiat).toBeNull();
+      expect(hbar.avg_price_fiat).toBeNull();
+      expect(hbar.cost_basis_fiat).toBeNull();
+      expect(hbar.cost_basis).toBeNull();
+      expect(hbar.unrealized_pnl_fiat).toBeNull();
+      expect(hbar.basis_trust).toEqual({
+        kind: 'UNTRUSTED',
+        excludedLotCount: 1,
+        flags: ['MISSING_PRICE'],
+      });
+
+      expect(summary.metrics.total_equity_fiat).toBe('250.00');
+      expect(summary.metrics.total_cost_basis_fiat).toBeNull();
+      expect(summary.metrics.total_unrealized_pnl_fiat).toBeNull();
+      expect(summary.metrics.total_pnl_fiat).toBeNull();
+      expect(summary.metrics.excluded_flagged_lots).toBe(1);
     });
   });
 });

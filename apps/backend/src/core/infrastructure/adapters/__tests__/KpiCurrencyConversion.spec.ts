@@ -56,9 +56,10 @@ const HELD_PRICE_EUR = '1200';
 const REALIZED_GAIN_EUR = '500';
 
 /** Money is compared numerically; `toBeCloseTo` would hide exactly the residue that matters. */
-const expectMoney = (actual: string, expected: Decimal, label: string): void => {
+const expectMoney = (actual: string | null, expected: Decimal, label: string): void => {
+  expect(actual, `${label}: expected a decimal string, got null`).not.toBeNull();
   expect(
-    new Decimal(actual).equals(expected),
+    new Decimal(actual!).equals(expected),
     `${label}: got ${actual}, expected ${expected.toFixed()}`,
   ).toBe(true);
 };
@@ -170,7 +171,7 @@ describe('KPI display-currency conversion', () => {
     // And each of the three must genuinely move between the two reads — the failure
     // mode under test is the euro number wearing a dollar label.
     expect(
-      new Decimal(usd.totalCostBasis).equals(eur.totalCostBasis),
+      new Decimal(usd.totalCostBasis!).equals(eur.totalCostBasis!),
       'totalCostBasis identical in EUR and USD',
     ).toBe(false);
     expect(
@@ -178,7 +179,7 @@ describe('KPI display-currency conversion', () => {
       'totalEquity identical in EUR and USD',
     ).toBe(false);
     expect(
-      new Decimal(usd.totalUnrealizedPnl).equals(eur.totalUnrealizedPnl),
+      new Decimal(usd.totalUnrealizedPnl!).equals(eur.totalUnrealizedPnl!),
       'totalUnrealizedPnl identical in EUR and USD',
     ).toBe(false);
   });
@@ -225,7 +226,7 @@ describe('KPI display-currency conversion', () => {
 
     expectMoney(
       concurrentEur.totalCostBasis,
-      new Decimal(sequentialEur.totalCostBasis),
+      new Decimal(sequentialEur.totalCostBasis!),
       'concurrent EUR totalCostBasis matches sequential EUR',
     );
     expectMoney(
@@ -235,7 +236,7 @@ describe('KPI display-currency conversion', () => {
     );
     expectMoney(
       concurrentUsd.totalCostBasis,
-      new Decimal(sequentialUsd.totalCostBasis),
+      new Decimal(sequentialUsd.totalCostBasis!),
       'concurrent USD totalCostBasis matches sequential USD',
     );
     expectMoney(
@@ -247,11 +248,11 @@ describe('KPI display-currency conversion', () => {
     // Neither figure leaked into the other's currency: a EUR figure wearing a USD label (or
     // vice versa) would show up as the concurrent USD read equaling the sequential EUR one.
     expect(
-      new Decimal(concurrentUsd.totalCostBasis).equals(sequentialEur.totalCostBasis),
+      new Decimal(concurrentUsd.totalCostBasis!).equals(sequentialEur.totalCostBasis!),
       'concurrent USD totalCostBasis must not equal the EUR figure',
     ).toBe(false);
     expect(
-      new Decimal(concurrentEur.totalCostBasis).equals(sequentialUsd.totalCostBasis),
+      new Decimal(concurrentEur.totalCostBasis!).equals(sequentialUsd.totalCostBasis!),
       'concurrent EUR totalCostBasis must not equal the USD figure',
     ).toBe(false);
   });

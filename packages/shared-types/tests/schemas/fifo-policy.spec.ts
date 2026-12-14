@@ -15,11 +15,14 @@ import {
   MANUAL_VALUE_PROVENANCE,
   PRICE_BACKFILL_ERROR_CLASSES,
   priceBackfillStatusSchema,
+  UNTRUSTWORTHY_BASIS_FLAGS,
+  isUntrustworthyBasisFlag,
+  holdingBasisTrustSchema,
   SYNTHETIC_ACCOUNT_PREFIX,
   deriveSyntheticAccountName,
   isSyntheticAccountName,
   deriveSubAccountId,
-} from '../../src/schemas/fifo-policy';
+} from '../../src/index';
 
 describe('FIFO_EVENT_POLICY', () => {
   it('covers every canonical spot transaction type exactly, with no extras', () => {
@@ -362,5 +365,158 @@ describe('price backfill status contract', () => {
     expect(
       priceBackfillStatusSchema.safeParse({ kind: 'resolved', lastAttemptAt: '' }).success,
     ).toBe(false);
+  });
+});
+
+describe('cost-basis trustworthiness contract', () => {
+  it('preserves FIFO_QUALITY_FLAGS exact 9 members in unchanged order', () => {
+    expect(FIFO_QUALITY_FLAGS).toEqual([
+      'MISSING_PRICE',
+      'MISSING_FX_RATE',
+      'CURRENCY_MISMATCH',
+      'CUSTODY_RESIDUAL',
+      'UNTRACKED_INFLOW',
+      'CUSTODY_IMBALANCE',
+      'NEGATIVE_COST_BASIS',
+      'ORPHAN_LOT',
+      'UNKNOWN_TX_TYPE',
+    ]);
+  });
+
+  it('exports UNTRUSTWORTHY_BASIS_FLAGS as the exact 4-flag subset of FIFO_QUALITY_FLAGS', () => {
+    expect(UNTRUSTWORTHY_BASIS_FLAGS).toEqual([
+      'NEGATIVE_COST_BASIS',
+      'MISSING_PRICE',
+      'MISSING_FX_RATE',
+      'CURRENCY_MISMATCH',
+    ]);
+    for (const flag of UNTRUSTWORTHY_BASIS_FLAGS) {
+      expect(FIFO_QUALITY_FLAGS).toContain(flag);
+    }
+  });
+
+  it('classifies only basis-invalidating flags as untrustworthy and non-basis flags/null/undefined as trustworthy', () => {
+    for (const flag of [
+      'NEGATIVE_COST_BASIS',
+      'MISSING_PRICE',
+      'MISSING_FX_RATE',
+      'CURRENCY_MISMATCH',
+    ] as const) {
+      expect(isUntrustworthyBasisFlag(flag), `${flag} must be untrustworthy`).toBe(true);
+    }
+
+    for (const flag of [
+      'CUSTODY_RESIDUAL',
+      'UNTRACKED_INFLOW',
+      'CUSTODY_IMBALANCE',
+      'ORPHAN_LOT',
+      'UNKNOWN_TX_TYPE',
+      null,
+      undefined,
+      'UNKNOWN_CUSTOM_FLAG',
+    ] as const) {
+      expect(isUntrustworthyBasisFlag(flag), `${String(flag)} must be trustworthy`).toBe(false);
+    }
+  });
+
+  it('parses valid TRUSTED, PARTIAL, and UNTRUSTED HoldingBasisTrust payloads', () => {
+    expect(holdingBasisTrustSchema.safeParse({ kind: 'TRUSTED' })).toEqual({
+      success: true,
+      data: { kind: 'TRUSTED' },
+    });
+
+    const partial = {
+      kind: 'PARTIAL' as const,
+      excludedLotCount: 2,
+      flags: ['MISSING_PRICE' as const],
+    };
+    expect(holdingBasisTrustSchema.safeParse(partial)).toEqual({
+      success: true,
+      data: partial,
+    });
+
+    const untrusted = {
+      kind: 'UNTRUSTED' as const,
+      excludedLotCount: 3,
+      flags: ['NEGATIVE_COST_BASIS' as const, 'CURRENCY_MISMATCH' as const],
+    };
+    expect(holdingBasisTrustSchema.safeParse(untrusted)).toEqual({
+      success: true,
+      data: untrusted,
+    });
+  });
+
+  it('strictly rejects malformed or non-strict HoldingBasisTrust payloads', () => {
+    // Extra properties rejected by .strict() on every arm
+    expect(
+      holdingBasisTrustSchema.safeParse({ kind: 'TRUSTED', excludedLotCount: 1 }).success,
+    ).toBe(false);
+    expect(
+      holdingBasisTrustSchema.safeParse({ kind: 'TRUSTED', extra: true }).success,
+    ).toBe(false);
+    expect(
+      holdingBasisTrustSchema.safeParse({
+        kind: 'PARTIAL',
+        excludedLotCount: 1,
+        flags: ['MISSING_PRICE'],
+        extra: 'nope',
+      }).success,
+    ).toBe(false);
+    expect(
+      holdingBasisTrustSchema.safeParse({
+        kind: 'UNTRUSTED',
+        excludedLotCount: 1,
+        flags: ['MISSING_FX_RATE'],
+        extra: 'nope',
+      }).success,
+    ).toBe(false);
+
+    // Invalid excludedLotCount (0, negative, float) or empty flags
+    expect(
+      holdingBasisTrustSchema.safeParse({ kind: 'PARTIAL', excludedLotCount: 0, flags: [] })
+        .success,
+    ).toBe(false);
+    expect(
+      holdingBasisTrustSchema.safeParse({
+        kind: 'PARTIAL',
+        excludedLotCount: 0,
+        flags: ['MISSING_PRICE'],
+      }).success,
+    ).toBe(false);
+    expect(
+      holdingBasisTrustSchema.safeParse({
+        kind: 'UNTRUSTED',
+        excludedLotCount: 1.5,
+        flags: ['MISSING_PRICE'],
+      }).success,
+    ).toBe(false);
+    expect(
+      holdingBasisTrustSchema.safeParse({
+        kind: 'UNTRUSTED',
+        excludedLotCount: 1,
+        flags: [],
+      }).success,
+    ).toBe(false);
+
+    // Non-untrustworthy FIFO flag rejected
+    expect(
+      holdingBasisTrustSchema.safeParse({
+        kind: 'PARTIAL',
+        excludedLotCount: 1,
+        flags: ['CUSTODY_RESIDUAL'],
+      }).success,
+    ).toBe(false);
+
+    // Duplicate flags rejected
+    expect(
+      holdingBasisTrustSchema.safeParse({
+        kind: 'PARTIAL',
+        excludedLotCount: 2,
+        flags: ['MISSING_PRICE', 'MISSING_PRICE'],
+      }).success,
+    ).toBe(false);
+
+    // Unknown kind rejected
+    expect(holdingBasisTrustSchema.safeParse({ kind: 'UNKNOWN' }).success).toBe(false);
   });
 });

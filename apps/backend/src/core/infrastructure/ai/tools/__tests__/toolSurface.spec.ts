@@ -25,6 +25,7 @@ async function buildAllTools() {
         metrics: {
           rates_incomplete: false,
           prices_incomplete: false,
+          excluded_flagged_lots: 0,
           total_equity_fiat: '0.00',
           total_cost_basis_fiat: '0.00',
           total_realized_pnl_fiat: '0.00',
@@ -61,6 +62,7 @@ async function buildAllTools() {
         annualizedVolatility: '0',
         sharpeRatio: '0',
         currency: 'EUR',
+        excludedFlaggedLots: 0,
       }),
     },
     drawdownCurve: { execute: async () => [] },

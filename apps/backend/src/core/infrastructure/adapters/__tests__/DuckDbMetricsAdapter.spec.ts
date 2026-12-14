@@ -24,6 +24,7 @@ describe('DuckDbMetricsAdapter', () => {
 
     process.env.MOCK_MODE = 'false';
     process.env.DUCKDB_PATH = ':memory:';
+    process.env.PARQUET_DATA_PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'metrics-prices-'));
     duckDb = new DuckDbAdapter();
     await duckDb.initialize(sqlitePath);
 
@@ -136,5 +137,115 @@ describe('DuckDbMetricsAdapter', () => {
 
     expect(after.excludedFlaggedLots).toBe(2);
     expect(Number(after.totalCostBasis)).toBe(100);
+  });
+
+  it('matches unrealized PnL and ROI strictly to trustworthy open lots while keeping full totalEquity', async () => {
+    const todayStr = new Date().toISOString().split('T')[0]!;
+    sqliteDb.exec(`
+      INSERT INTO assets (id, symbol) VALUES ('BTC', 'BTC');
+      INSERT INTO accounts (id, name, type) VALUES ('acc-1', 'Binance', 'exchange');
+
+      INSERT INTO spot_transactions
+        (id, id_hash, account_id, tx_type, asset_in_id, amount_in, total_fiat, price_fiat, fiat_currency, timestamp, status)
+      VALUES
+        ('tx-clean', 'h-clean', 'acc-1', 'DEPOSIT', 'BTC', '1.0', '50000.00', '50000.00', 'EUR', '2024-01-01T10:00:00Z', 'COMPLETED'),
+        ('tx-flag',  'h-flag',  'acc-1', 'DEPOSIT', 'BTC', '1.0', '0',        '0',        'EUR', '2024-01-02T10:00:00Z', 'COMPLETED');
+
+      INSERT INTO tax_lots
+        (id, spot_transaction_id, asset_id, account_id, original_qty, remaining_qty,
+         unit_cost_fiat, total_cost_fiat, fiat_currency, acquisition_timestamp, exchange_location,
+         status, quality_flag)
+      VALUES
+        ('lot-clean', 'tx-clean', 'BTC', 'acc-1', '1.0', '1.0', '50000.00', '50000.00', 'EUR',
+         '2024-01-01T10:00:00Z', 'Binance', 'OPEN', NULL),
+        ('lot-flag',  'tx-flag',  'BTC', 'acc-1', '1.0', '1.0', '0.00',     '0.00',     'EUR',
+         '2024-01-02T10:00:00Z', 'Binance', 'OPEN', 'MISSING_PRICE');
+    `);
+
+    await duckDb.execute(
+      `INSERT INTO _price_seed (symbol, close, date, currency) VALUES ('BTC', 60000, DATE '${todayStr}', 'EUR')`,
+    );
+    await duckDb.rebuildDerivedChain();
+
+    const kpis = await adapter.getKpis('EUR');
+    expect(kpis.totalEquity).toBe('120000.00');
+    expect(kpis.totalCostBasis).toBe('50000.00');
+    expect(kpis.totalUnrealizedPnl).toBe('10000.00');
+    expect(kpis.totalRoiFiat).toBe('10000.00');
+    expect(kpis.totalRoiPercent).toBe(20);
+    expect(kpis.excludedFlaggedLots).toBe(1);
+  });
+
+  it('excludes and counts all four UNTRUSTWORTHY_BASIS_FLAGS while keeping non-basis flags trustworthy', async () => {
+    const todayStr = new Date().toISOString().split('T')[0]!;
+    sqliteDb.exec(`
+      INSERT INTO assets (id, symbol) VALUES ('ETH', 'ETH');
+      INSERT INTO accounts (id, name, type) VALUES ('acc-1', 'Binance', 'exchange');
+
+      INSERT INTO spot_transactions
+        (id, id_hash, account_id, tx_type, asset_in_id, amount_in, total_fiat, price_fiat, fiat_currency, timestamp, status)
+      VALUES
+        ('tx-1', 'h-1', 'acc-1', 'DEPOSIT', 'ETH', '1.0', '0', '0', 'EUR', '2024-01-01T10:00:00Z', 'COMPLETED'),
+        ('tx-2', 'h-2', 'acc-1', 'DEPOSIT', 'ETH', '1.0', '0', '0', 'EUR', '2024-01-02T10:00:00Z', 'COMPLETED'),
+        ('tx-3', 'h-3', 'acc-1', 'DEPOSIT', 'ETH', '1.0', '0', '0', 'EUR', '2024-01-03T10:00:00Z', 'COMPLETED'),
+        ('tx-4', 'h-4', 'acc-1', 'DEPOSIT', 'ETH', '1.0', '0', '0', 'EUR', '2024-01-04T10:00:00Z', 'COMPLETED'),
+        ('tx-5', 'h-5', 'acc-1', 'DEPOSIT', 'ETH', '1.0', '2000.00', '2000.00', 'EUR', '2024-01-05T10:00:00Z', 'COMPLETED');
+
+      INSERT INTO tax_lots
+        (id, spot_transaction_id, asset_id, account_id, original_qty, remaining_qty,
+         unit_cost_fiat, total_cost_fiat, fiat_currency, acquisition_timestamp, exchange_location,
+         status, quality_flag)
+      VALUES
+        ('lot-1', 'tx-1', 'ETH', 'acc-1', '1.0', '1.0', '100.00',  '100.00',  'EUR', '2024-01-01T10:00:00Z', 'Binance', 'OPEN', 'NEGATIVE_COST_BASIS'),
+        ('lot-2', 'tx-2', 'ETH', 'acc-1', '1.0', '1.0', '0.00',    '0.00',    'EUR', '2024-01-02T10:00:00Z', 'Binance', 'OPEN', 'MISSING_PRICE'),
+        ('lot-3', 'tx-3', 'ETH', 'acc-1', '1.0', '1.0', '0.00',    '0.00',    'EUR', '2024-01-03T10:00:00Z', 'Binance', 'OPEN', 'MISSING_FX_RATE'),
+        ('lot-4', 'tx-4', 'ETH', 'acc-1', '1.0', '1.0', '500.00',  '500.00',  'EUR', '2024-01-04T10:00:00Z', 'Binance', 'OPEN', 'CURRENCY_MISMATCH'),
+        ('lot-5', 'tx-5', 'ETH', 'acc-1', '1.0', '1.0', '2000.00', '2000.00', 'EUR', '2024-01-05T10:00:00Z', 'Binance', 'OPEN', 'CUSTODY_RESIDUAL');
+    `);
+
+    await duckDb.execute(
+      `INSERT INTO _price_seed (symbol, close, date, currency) VALUES ('ETH', 3000, DATE '${todayStr}', 'EUR')`,
+    );
+    await duckDb.rebuildDerivedChain();
+
+    const kpis = await adapter.getKpis('EUR');
+    expect(kpis.excludedFlaggedLots).toBe(4);
+    expect(kpis.totalEquity).toBe('15000.00');
+    expect(kpis.totalCostBasis).toBe('2000.00');
+    expect(kpis.totalUnrealizedPnl).toBe('1000.00');
+  });
+
+  it('withholds cost basis, unrealized PnL, and ROI as null (never 0) when all open lots are untrusted', async () => {
+    const todayStr = new Date().toISOString().split('T')[0]!;
+    sqliteDb.exec(`
+      INSERT INTO assets (id, symbol) VALUES ('HBAR', 'HBAR');
+      INSERT INTO accounts (id, name, type) VALUES ('acc-1', 'Binance', 'exchange');
+
+      INSERT INTO spot_transactions
+        (id, id_hash, account_id, tx_type, asset_in_id, amount_in, total_fiat, price_fiat, fiat_currency, timestamp, status)
+      VALUES
+        ('tx-hbar', 'h-hbar', 'acc-1', 'DEPOSIT', 'HBAR', '1250.0', '0', '0', 'EUR', '2024-01-01T10:00:00Z', 'COMPLETED');
+
+      INSERT INTO tax_lots
+        (id, spot_transaction_id, asset_id, account_id, original_qty, remaining_qty,
+         unit_cost_fiat, total_cost_fiat, fiat_currency, acquisition_timestamp, exchange_location,
+         status, quality_flag)
+      VALUES
+        ('lot-hbar', 'tx-hbar', 'HBAR', 'acc-1', '1250.0', '1250.0', '0.00', '0.00', 'EUR',
+         '2024-01-01T10:00:00Z', 'Binance', 'OPEN', 'MISSING_PRICE');
+    `);
+
+    await duckDb.execute(
+      `INSERT INTO _price_seed (symbol, close, date, currency) VALUES ('HBAR', 0.20, DATE '${todayStr}', 'EUR')`,
+    );
+    await duckDb.rebuildDerivedChain();
+
+    const kpis = await adapter.getKpis('EUR');
+    expect(kpis.totalEquity).toBe('250.00');
+    expect(kpis.excludedFlaggedLots).toBe(1);
+    expect(kpis.totalCostBasis).toBeNull();
+    expect(kpis.totalUnrealizedPnl).toBeNull();
+    expect(kpis.totalRoiFiat).toBeNull();
+    expect(kpis.totalRoiPercent).toBeNull();
   });
 });

@@ -35,6 +35,7 @@ const KPIS: MetricsKpis = {
   worstAsset: { symbol: 'XRP', name: 'Ripple', allocationPct: 2, roiPct: -30.2 },
   totalRoiPercent: 25.0,
   totalRoiFiat: '2000.00',
+  excludedFlaggedLots: 0,
 };
 
 function requestContextFor(baseCurrency: string): RequestContext<AdvisorRequestContextValues> {
@@ -90,6 +91,35 @@ describe('kpis tool', () => {
     if (result.kind !== 'ok') throw new Error('expected ok');
     const withExtraField = { ...result, payload: { ...result.payload, unexpectedField: 'nope' } };
     expect(() => kpisToolOutputSchema.parse(withExtraField)).toThrow();
+  });
+
+  it('accepts nullable basis/PnL/ROI fields with required excludedFlaggedLots when all open lots are untrusted', () => {
+    const untrustedKpis: MetricsKpis = {
+      ...KPIS,
+      totalCostBasis: null,
+      totalUnrealizedPnl: null,
+      totalRoiFiat: null,
+      totalRoiPercent: null,
+      excludedFlaggedLots: 4,
+    };
+
+    const result = buildKpisToolResult(untrustedKpis, KPIS_CONFIG);
+
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') throw new Error('expected ok');
+    expect(result.payload.totalCostBasis).toBeNull();
+    expect(result.payload.totalUnrealizedPnl).toBeNull();
+    expect(result.payload.totalRoiFiat).toBeNull();
+    expect(result.payload.totalRoiPercent).toBeNull();
+    expect(result.payload.excludedFlaggedLots).toBe(4);
+    expect(() => kpisToolOutputSchema.parse(result)).not.toThrow();
+  });
+
+  it('rejects a payload missing required excludedFlaggedLots', () => {
+    const result = buildKpisToolResult(KPIS, KPIS_CONFIG);
+    if (result.kind !== 'ok') throw new Error('expected ok');
+    const { excludedFlaggedLots: _omitted, ...withoutFlagged } = result.payload;
+    expect(kpisToolOutputSchema.safeParse({ ...result, payload: withoutFlagged }).success).toBe(false);
   });
 });
 

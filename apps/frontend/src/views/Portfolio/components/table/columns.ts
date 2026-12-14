@@ -10,9 +10,9 @@ import PerformanceCell from './cells/PerformanceCell.vue'
 import LocationsCell from './cells/LocationsCell.vue'
 
 export const createColumns = (
-  onExpand: (symbol: string) => void, 
+  onExpand: (symbol: string) => void,
   isLoading: boolean,
-  t: (key: string) => string
+  t: (key: string, params?: Record<string, string>) => string
 ) => [
   {
     id: 'expander',
@@ -53,15 +53,62 @@ export const createColumns = (
     id: 'avg_cost',
     header: () => h('div', { class: "text-right" }, t('table.avg_cost')),
     cell: ({ row }: CellContext<HoldingEntity, unknown>) => {
-       const cost = formatCurrency(row.original.avgPriceFiat || row.original.costBasisFiat || 0, row.original.currency)
-       return h('div', { class: "text-right font-mono text-muted-foreground text-xs tabular-nums" }, cost)
+      const trust = row.original.basisTrust
+      const avg = row.original.avgPriceFiat
+      if (trust.kind === 'UNTRUSTED' || avg === null) {
+        return h('div', { class: 'flex flex-col items-end gap-0.5' }, [
+          h(
+            'span',
+            {
+              'data-testid': 'avg-cost-withheld',
+              class: 'font-mono text-muted-foreground text-xs tabular-nums',
+            },
+            '—',
+          ),
+          h(
+            'span',
+            {
+              'data-testid': 'avg-cost-trust-badge',
+              class:
+                'inline-flex items-center px-1.5 py-0.5 rounded bg-warning-soft text-warning font-mono text-[9px] font-semibold uppercase tracking-wider tabular-nums',
+              title:
+                trust.kind === 'UNTRUSTED'
+                  ? t('portfolio.basis_trust.untrusted_tooltip', {
+                      count: String(trust.excludedLotCount),
+                    })
+                  : undefined,
+            },
+            t('portfolio.basis_trust.untrusted_badge'),
+          ),
+        ])
+      }
+
+      const cost = formatCurrency(avg, row.original.currency)
+      if (trust.kind === 'PARTIAL') {
+        const count = String(trust.excludedLotCount)
+        return h('div', { class: 'flex flex-col items-end gap-0.5' }, [
+          h('span', { class: 'font-mono text-muted-foreground text-xs tabular-nums' }, cost),
+          h(
+            'span',
+            {
+              'data-testid': 'avg-cost-trust-badge',
+              class:
+                'inline-flex items-center px-1.5 py-0.5 rounded bg-warning-soft text-warning font-mono text-[9px] font-semibold tracking-wider tabular-nums',
+              title: t('portfolio.basis_trust.partial_tooltip', { count }),
+            },
+            t('portfolio.basis_trust.partial_badge', { count }),
+          ),
+        ])
+      }
+
+      return h('div', { class: 'text-right font-mono text-muted-foreground text-xs tabular-nums' }, cost)
     }
   },
   {
     id: 'cost_basis',
     header: () => h('div', { class: "text-right" }, t('table.cost_basis')),
     cell: ({ row }: CellContext<HoldingEntity, unknown>) =>
-      h(CostBasisCell, { costBasis: row.original.costBasis })
+      h(CostBasisCell, { costBasis: row.original.costBasis, basisTrust: row.original.basisTrust })
   },
   {
     accessorKey: 'currentValueFiat',

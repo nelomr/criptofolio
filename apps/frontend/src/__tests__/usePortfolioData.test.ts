@@ -29,6 +29,7 @@ const mockSummary: PortfolioSummaryEntity = {
     realizedIsPositive: true,
     ratesIncomplete: false,
     pricesIncomplete: false,
+    excludedFlaggedLots: 0,
   },
   holdings: [
     {
@@ -43,6 +44,7 @@ const mockSummary: PortfolioSummaryEntity = {
       currency: 'USD',
       portfolioLocations: ['Kraken'],
       costBasis: { kind: 'NATIVE', amount: '50000.00', currency: 'USD' },
+      basisTrust: { kind: 'TRUSTED' },
     },
   ],
 }

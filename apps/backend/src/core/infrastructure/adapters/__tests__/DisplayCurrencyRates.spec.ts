@@ -157,7 +157,7 @@ describe('display currency conversion', () => {
     const holdings = await analytics.getHoldingsSnapshot('acc-1', currency);
     const row = holdings.find((h) => h.symbol === symbol);
     expect(row, `no holding returned for ${symbol}`).toBeDefined();
-    return new Decimal(row!.totalCostFiat);
+    return new Decimal(row!.totalCostFiat!);
   };
 
   it('returns a dollar figure displayed in dollars exactly, bit for bit', async () => {
@@ -238,7 +238,7 @@ describe('display currency conversion', () => {
     expect(row).toBeDefined();
     expect(row!.currentValueFiat, 'no live price resolved for EURPNL').toBeDefined();
 
-    const basis = new Decimal(row!.totalCostFiat);
+    const basis = new Decimal(row!.totalCostFiat!);
     const value = new Decimal(row!.currentValueFiat!);
     const pnl = new Decimal(row!.unrealizedPnlFiat!);
 

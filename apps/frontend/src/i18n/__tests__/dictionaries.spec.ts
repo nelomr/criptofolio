@@ -63,6 +63,17 @@ describe.each(Object.entries(DICTIONARIES))('%s dictionary', (_name, dictionary)
     expect(keys[key]).toBeTruthy()
   })
 
+  it.each([
+    'portfolio.basis_trust.partial_badge',
+    'portfolio.basis_trust.partial_tooltip',
+    'portfolio.basis_trust.untrusted_badge',
+    'portfolio.basis_trust.untrusted_tooltip',
+    'metrics.excluded_flagged_lots',
+    'metrics.excluded_flagged_lots_tooltip',
+  ])('carries the cost-basis trust label %s', (key) => {
+    expect(keys[key]).toBeTruthy()
+  })
+
   it('carries no UI emoji, per the design system', () => {
     const emoji = /\p{Extended_Pictographic}/u
     const offenders = Object.entries(keys).filter(([, value]) => emoji.test(value))

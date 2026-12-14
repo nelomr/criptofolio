@@ -22,16 +22,24 @@ export interface ScenarioScope {
 type InCurrency<T> = T & { currency: string };
 
 /**
- * A holding is valued only when it has a current value and its cost basis converts, the same
- * predicate the portfolio summary applies, so a scenario never sees a value the summary would hide.
+ * A holding is valued when it carries a current value and either its basis is UNTRUSTED (so
+ * market value is preserved for equity/shock/concentration while basis stays null) or its
+ * trustworthy cost basis is convertible.
  */
 function toScenarioHolding(holding: PortfolioHoldingDto): ScenarioHolding {
-  const resolved = isConvertible(holding.cost_basis) ? holding.current_value_fiat : undefined;
+  const isUntrusted = holding.basis_trust.kind === 'UNTRUSTED';
+  const hasConvertibleBasis =
+    holding.cost_basis !== null && isConvertible(holding.cost_basis);
+  const resolved =
+    isUntrusted || hasConvertibleBasis ? holding.current_value_fiat : undefined;
+
   return {
     symbol: holding.symbol,
     quantity: holding.amount,
-    costBasisFiat: holding.cost_basis_fiat,
-    costBasis: holding.cost_basis,
+    trustedQuantity: holding.trusted_amount,
+    basisTrust: holding.basis_trust,
+    costBasisFiat: isUntrusted ? null : holding.cost_basis_fiat,
+    costBasis: isUntrusted ? null : holding.cost_basis,
     ...(resolved === undefined ? {} : { currentValue: resolved }),
   };
 }

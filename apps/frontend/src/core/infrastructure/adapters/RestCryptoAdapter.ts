@@ -58,28 +58,32 @@ export class RestCryptoAdapter implements ICryptoPortfolioPort {
     const rawData = await res.json()
     const dto = parseOrFail(ExternalPortfolioSummarySchema, rawData, 'getSummary')
 
-    const pnlValue = dto.metrics.totalUnrealizedPnlFiat ?? 0
-    const realizedPnlValue = dto.metrics.totalRealizedPnlFiat ?? 0
-    
-    let roiPercentage = 0
-    if (dto.metrics.totalEquityFiat > 0) {
-      const costBasis = dto.metrics.totalEquityFiat - pnlValue
-      if (costBasis > 0) {
-        roiPercentage = (pnlValue / costBasis) * 100
-      }
+    const pnlValue = dto.metrics.totalUnrealizedPnlFiat
+    const costBasisValue = dto.metrics.totalCostBasisFiat
+    const realizedPnlValue = dto.metrics.totalRealizedPnlFiat
+
+    let roiPercentage: number | null
+    if (pnlValue === null || costBasisValue === null) {
+      roiPercentage = null
+    } else if (costBasisValue > 0) {
+      roiPercentage = (pnlValue / costBasisValue) * 100
+    } else {
+      roiPercentage = dto.metrics.excludedFlaggedLots > 0 ? null : 0
     }
 
     return {
       metrics: {
         ...dto.metrics,
         roiPercentage,
-        isBullish: pnlValue >= 0,
-        realizedIsPositive: realizedPnlValue >= 0
+        isBullish: pnlValue !== null && pnlValue >= 0,
+        realizedIsPositive: realizedPnlValue >= 0,
       },
       holdings: dto.holdings.map((h) => ({
         id: AssetIdSchema.parse(h.id),
         symbol: h.symbol,
         amount: h.amount,
+        trustedAmount: h.trustedAmount,
+        trustedValueFiat: h.trustedValueFiat,
         avgPriceFiat: h.avgPriceFiat,
         currentValueFiat: h.currentValueFiat,
         costBasisFiat: h.costBasisFiat,
@@ -88,6 +92,7 @@ export class RestCryptoAdapter implements ICryptoPortfolioPort {
         currency: h.currency,
         portfolioLocations: h.portfolioLocations,
         costBasis: h.costBasis,
+        basisTrust: h.basisTrust,
       })),
     }
   }
@@ -101,6 +106,8 @@ export class RestCryptoAdapter implements ICryptoPortfolioPort {
       id: AssetIdSchema.parse(dto.id),
       symbol: dto.symbol,
       amount: dto.amount,
+      trustedAmount: dto.trustedAmount,
+      trustedValueFiat: dto.trustedValueFiat,
       avgPriceFiat: dto.avgPriceFiat,
       currentValueFiat: dto.currentValueFiat,
       costBasisFiat: dto.costBasisFiat,
@@ -108,6 +115,7 @@ export class RestCryptoAdapter implements ICryptoPortfolioPort {
       pnlFiat: dto.pnlFiat,
       currency: dto.currency,
       portfolioLocations: dto.portfolioLocations,
+      basisTrust: dto.basisTrust,
     }
   }
 

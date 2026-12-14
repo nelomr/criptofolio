@@ -30,26 +30,35 @@ const ACCOUNTS: ListedAccount[] = [
   account('bitunix', 'Bitunix'),
 ];
 
-function holding(symbol: string, value: string): PortfolioHoldingDto {
+function holding(
+  symbol: string,
+  value: string,
+  overrides: Partial<PortfolioHoldingDto> = {},
+): PortfolioHoldingDto {
   return {
     id: `asset-${symbol}`,
     symbol,
     amount: '1',
+    trusted_amount: '1',
+    trusted_value_fiat: value,
     avg_price_fiat: value,
     cost_basis_fiat: value,
     cost_basis: { kind: 'NATIVE', amount: value, currency: 'EUR' },
+    basis_trust: { kind: 'TRUSTED' },
     current_value_fiat: value,
     unrealized_pnl_fiat: '0.00',
     currency: 'EUR',
     portfolio_locations: [],
+    ...overrides,
   };
 }
 
-function summary(holdings: PortfolioHoldingDto[]): PortfolioSummaryResponse {
+function summary(holdings: PortfolioHoldingDto[], excludedFlaggedLots = 0): PortfolioSummaryResponse {
   return {
     metrics: {
       rates_incomplete: false,
       prices_incomplete: false,
+      excluded_flagged_lots: excludedFlaggedLots,
       total_equity_fiat: '0.00',
       total_cost_basis_fiat: '0.00',
       total_realized_pnl_fiat: '0.00',
@@ -181,6 +190,43 @@ describe('account_holdings tool', () => {
     expect(portfolioSummary.execute).toHaveBeenCalledWith(
       expect.objectContaining({ accountId: 'bit2me', targetCurrency: 'EUR' }),
     );
+  });
+
+  it('preserves basisTrust, nullable figures, and excludedFlaggedLots per account section under its strict schema', async () => {
+    const listAccounts = { execute: vi.fn(async () => [account('bit2me', 'Bit2Me')]) };
+    const portfolioSummary = {
+      execute: vi.fn(async () =>
+        summary(
+          [
+            holding('HBAR', '250.00', {
+              trusted_amount: '0',
+              trusted_value_fiat: null,
+              avg_price_fiat: null,
+              cost_basis_fiat: null,
+              cost_basis: null,
+              unrealized_pnl_fiat: null,
+              basis_trust: { kind: 'UNTRUSTED', excludedLotCount: 2, flags: ['MISSING_PRICE'] },
+            }),
+          ],
+          2,
+        ),
+      ),
+    };
+    const tool = accountHoldingsTool({ listAccounts, portfolioSummary }, { topNHoldings: 15, maxChars: 8000 });
+
+    const payload = await run(tool, 'bit2me');
+
+    if (payload.kind !== 'resolved') throw new Error('expected resolved');
+    const section = payload.sections[0]!;
+    expect(section.metrics.excludedFlaggedLots).toBe(2);
+    expect(section.metrics.totalEquityFiat).toBe('250.00');
+    expect(section.metrics.totalCostBasisFiat).toBeNull();
+    expect(section.metrics.totalUnrealizedPnlFiat).toBeNull();
+    expect(section.ranked[0]?.basisTrust).toEqual({
+      kind: 'UNTRUSTED',
+      excludedLotCount: 2,
+      flags: ['MISSING_PRICE'],
+    });
   });
 
   it('truncates through the budget gate when the combined sections are too large', async () => {

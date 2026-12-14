@@ -270,6 +270,7 @@ export class DemoSessionState {
       currency: target,
       change24h: 0,
       portfolioLocations: [],
+      basisTrust: { kind: 'TRUSTED' },
     }
   }
 

@@ -5,6 +5,7 @@
 import { computed, ref } from 'vue'
 import { usePortfolioSummaryQuery, useRebuildMutation, useTokenHistoryQuery, usePortfolioPort } from '@/composables/queries/usePortfolioQueries'
 import type { LotRelocationEntity, TaxLotEntity, TaxLotHistoryEvent } from '@/core/domain/models/FiscalEntities'
+import type { ConvertedAmount } from '@criptofolio/shared-types'
 import { summariseConversion } from '@/composables/useConvertedAmountDisplay'
 
 export function usePortfolioData() {
@@ -73,7 +74,11 @@ export function usePortfolioData() {
   }
 
   const conversionSummary = computed(() =>
-    summariseConversion(filteredHoldings.value.map((holding) => holding.costBasis)),
+    summariseConversion(
+      filteredHoldings.value
+        .map((holding) => holding.costBasis)
+        .filter((costBasis): costBasis is ConvertedAmount => costBasis !== null),
+    ),
   )
 
   return {

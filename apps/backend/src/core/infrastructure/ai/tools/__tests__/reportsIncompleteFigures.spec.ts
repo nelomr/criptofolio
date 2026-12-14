@@ -3,6 +3,7 @@ import { reportsIncompleteFigures } from '../reportsIncompleteFigures.js';
 import { buildPortfolioSummaryToolResult } from '../portfolioSummaryTool.js';
 import { buildKpisToolResult } from '../kpisTool.js';
 import { buildRiskMetricsToolResult } from '../riskMetricsTool.js';
+import { buildHoldingDetailToolResult } from '../holdingDetailTool.js';
 import { buildFortyHoldingFixture, buildFortyHoldingFixtureWithUnvalued } from './fixtures/portfolioSummaryFixture.js';
 import type { MetricsKpis, RiskMetrics } from '../../../../domain/ports/IMetricsPort.js';
 
@@ -27,6 +28,7 @@ const KPIS: MetricsKpis = {
   worstAsset: { symbol: 'XRP', name: 'Ripple', allocationPct: 2, roiPct: -30.2 },
   totalRoiPercent: 25.0,
   totalRoiFiat: '2000.00',
+  excludedFlaggedLots: 0,
 };
 
 const RISK: RiskMetrics = {
@@ -81,6 +83,52 @@ describe('reportsIncompleteFigures', () => {
     expect(reportsIncompleteFigures(buildKpisToolResult({ ...KPIS, pricesIncomplete: true }, KPIS_CONFIG))).toBe(true);
     expect(reportsIncompleteFigures(buildKpisToolResult({ ...KPIS, ratesIncomplete: true }, KPIS_CONFIG))).toBe(true);
     expect(reportsIncompleteFigures(buildKpisToolResult(KPIS, KPIS_CONFIG))).toBe(false);
+  });
+
+  it('is true when excludedFlaggedLots > 0 on kpis, portfolio_summary, or account_holdings sections', () => {
+    expect(reportsIncompleteFigures(buildKpisToolResult({ ...KPIS, excludedFlaggedLots: 2 }, KPIS_CONFIG))).toBe(true);
+
+    const base = buildFortyHoldingFixture();
+    const flaggedSummary = buildPortfolioSummaryToolResult(
+      { ...base, metrics: { ...base.metrics, excluded_flagged_lots: 1 } },
+      SUMMARY_CONFIG,
+    );
+    expect(reportsIncompleteFigures(flaggedSummary)).toBe(true);
+
+    expect(
+      reportsIncompleteFigures({
+        kind: 'ok',
+        payload: {
+          kind: 'resolved',
+          sections: [
+            {
+              accountName: 'Kraken',
+              metrics: { ratesIncomplete: false, pricesIncomplete: false, excludedFlaggedLots: 1 },
+              ranked: [],
+              unvalued: [],
+            },
+          ],
+          emptyAccountCount: 0,
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it('is true when holding_detail or portfolio_summary carries a PARTIAL or UNTRUSTED holding', () => {
+    const base = buildFortyHoldingFixture();
+    const partialResponse = {
+      ...base,
+      holdings: base.holdings.map((h) =>
+        h.symbol === 'BTC'
+          ? { ...h, basis_trust: { kind: 'PARTIAL' as const, excludedLotCount: 1, flags: ['MISSING_PRICE' as const] } }
+          : h,
+      ),
+    };
+    const detail = buildHoldingDetailToolResult(partialResponse, 'BTC', { maxChars: 3000 });
+    expect(reportsIncompleteFigures(detail)).toBe(true);
+
+    const trustedDetail = buildHoldingDetailToolResult(base, 'BTC', { maxChars: 3000 });
+    expect(reportsIncompleteFigures(trustedDetail)).toBe(false);
   });
 
   it('is false for a truncated result even when the figures behind it were incomplete', () => {

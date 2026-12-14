@@ -9,7 +9,7 @@
  * @see openspec/specs/fiscal-domain/spec.md
  */
 
-import type { ConvertedAmount } from '@criptofolio/shared-types'
+import type { ConvertedAmount, HoldingBasisTrust } from '@criptofolio/shared-types'
 import type { AssetId } from './BrandedTypes'
 import type { LotRelocationEntity, TaxLotEntity, TaxLotHistoryEvent } from './FiscalEntities'
 
@@ -24,31 +24,38 @@ export interface CryptoAssetEntity {
   symbol: string
   /** Total quantity held across all wallets */
   amount: number
-  /** Weighted average acquisition price in fiat */
-  avgPriceFiat: number
-  /** Current market value in fiat */
+  /** Quantity held in trustworthy open lots (optional, populated by summary endpoint) */
+  trustedAmount?: number
+  /** Market value of trustworthy open lots in fiat (`null` when UNTRUSTED) */
+  trustedValueFiat?: number | null
+  /** Weighted average acquisition price in fiat across trustworthy open lots (`null` when UNTRUSTED) */
+  avgPriceFiat: number | null
+  /** Current market value in fiat across all open lots */
   currentValueFiat: number
-  /** Total acquisition cost in fiat */
-  costBasisFiat: number
-  /** Unrealized profit/loss in fiat */
-  unrealizedPnlFiat: number
-  /** Combined PnL (unrealized) in fiat — UI-facing alias */
-  pnlFiat: number
+  /** Total acquisition cost in fiat across trustworthy open lots (`null` when UNTRUSTED) */
+  costBasisFiat: number | null
+  /** Unrealized profit/loss in fiat across matched trustworthy open lots (`null` when UNTRUSTED) */
+  unrealizedPnlFiat: number | null
+  /** Combined PnL (unrealized) in fiat — UI-facing alias (`null` when UNTRUSTED) */
+  pnlFiat: number | null
   /** ISO 4217 currency code (e.g. 'USD', 'EUR') */
   currency: string
   /** Percentage change in value over the last 24 hours */
   change24h?: number
   /** List of wallets/exchanges where the asset is held */
   portfolioLocations: string[]
+  /** Per-holding cost-basis trustworthiness state across open lots */
+  basisTrust: HoldingBasisTrust
 }
 
 /**
  * A holding as the portfolio summary returns it — an asset plus the outcome of expressing its cost
- * basis in the display currency. Separate from `CryptoAssetEntity` because only the summary read
- * resolves a display currency; a single-asset read has none to report.
+ * basis in the display currency (`null` when `basisTrust.kind === 'UNTRUSTED'`). Separate from
+ * `CryptoAssetEntity` because only the summary read resolves a display currency; a single-asset
+ * read has none to report.
  */
 export interface HoldingEntity extends CryptoAssetEntity {
-  costBasis: ConvertedAmount
+  costBasis: ConvertedAmount | null
 }
 
 // ---------------------------------------------------------------------------
@@ -56,21 +63,21 @@ export interface HoldingEntity extends CryptoAssetEntity {
 // ---------------------------------------------------------------------------
 
 export interface PortfolioMetricsEntity {
-  /** Total portfolio value at current market prices in fiat */
+  /** Total portfolio value at current market prices in fiat across all open lots */
   totalEquityFiat: number
-  /** Sum of all acquisition costs in fiat */
-  totalCostBasisFiat: number
+  /** Sum of acquisition costs in fiat across trustworthy open lots (`null` when all open lots are untrusted) */
+  totalCostBasisFiat: number | null
   /** Sum of all realized gains/losses in fiat */
   totalRealizedPnlFiat: number
-  /** Sum of all open unrealized gains/losses in fiat */
-  totalUnrealizedPnlFiat: number
-  /** Total PnL (realized + unrealized) in fiat */
-  totalPnlFiat: number
+  /** Sum of matched open unrealized gains/losses in fiat (`null` when all open lots are untrusted) */
+  totalUnrealizedPnlFiat: number | null
+  /** Total PnL (realized + unrealized) in fiat (`null` when unrealized PnL is withheld) */
+  totalPnlFiat: number | null
   /** ISO 4217 currency code (e.g. 'USD', 'EUR') */
   currency: string
-  /** ROI percentage based on cost basis */
-  roiPercentage: number
-  /** Indicates if unrealized PnL is positive or neutral */
+  /** ROI percentage based on matched trustworthy cost basis (`null` when withheld) */
+  roiPercentage: number | null
+  /** Indicates if unrealized PnL is known and non-negative */
   isBullish: boolean
   /** Indicates if realized PnL is positive or neutral */
   realizedIsPositive: boolean
@@ -78,6 +85,8 @@ export interface PortfolioMetricsEntity {
   ratesIncomplete: boolean
   /** An asset holds a balance no price series ever valued, so its worth is absent from these totals. */
   pricesIncomplete: boolean
+  /** Number of open lots excluded from cost basis and unrealized PnL due to untrustworthy flags. */
+  excludedFlaggedLots: number
 }
 
 // ---------------------------------------------------------------------------

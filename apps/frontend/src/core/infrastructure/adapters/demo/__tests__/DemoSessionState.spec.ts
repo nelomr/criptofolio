@@ -52,12 +52,21 @@ describe('DemoSessionState & synthetic fixtures (Phase 2)', () => {
 
       for (const holding of eur.holdings) {
         expect(holding.currency).toBe('EUR')
-        expect(holding.costBasis.kind).toBe('NATIVE')
+        expect(holding.costBasis?.kind).toBe('NATIVE')
       }
       for (const holding of usd.holdings) {
         expect(holding.currency).toBe('USD')
-        expect(holding.costBasis.kind).toBe('CONVERTED')
+        expect(holding.costBasis?.kind).toBe('CONVERTED')
       }
+
+      expect(eur.metrics.excludedFlaggedLots).toBe(1)
+      expect(usd.metrics.excludedFlaggedLots).toBe(1)
+      const hbarEur = eur.holdings.find((h) => h.symbol === 'HBAR')
+      expect(hbarEur?.basisTrust).toEqual({
+        kind: 'PARTIAL',
+        excludedLotCount: 1,
+        flags: ['MISSING_PRICE'],
+      })
     })
 
     it('provides 3-level FIFO lot hierarchy with genuine Money and Date instances', () => {

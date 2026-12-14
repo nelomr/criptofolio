@@ -47,7 +47,7 @@ const MONEY_COLUMNS = [
  * which is exact, and nothing derives a cost basis or a tax figure from this column.
  */
 const ENGINE_FORCED = [
-  "PRINTF('%.12f', CAST(h.total_cost_fiat AS DOUBLE) / CAST(h.total_qty AS DOUBLE))",
+  "PRINTF('%.12f', CAST(h.total_cost_fiat AS DOUBLE) / CAST(h.trusted_qty AS DOUBLE))",
 ];
 
 function source(file: string): string {

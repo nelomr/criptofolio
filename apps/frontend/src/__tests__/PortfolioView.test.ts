@@ -136,6 +136,7 @@ const mockMetrics = {
   realizedIsPositive: true,
   ratesIncomplete: false,
   pricesIncomplete: false,
+  excludedFlaggedLots: 0,
 };
 
 import { I18N_PORT_KEY, CRYPTO_METRICS_PORT_KEY, SETTINGS_PORT_KEY } from "@/core/injectionKeys";

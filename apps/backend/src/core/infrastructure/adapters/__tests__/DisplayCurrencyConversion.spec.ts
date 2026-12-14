@@ -55,6 +55,7 @@ describe('display currency conversion', () => {
     process.env.DUCKDB_PATH = ':memory:';
     duckDb = new DuckDbAdapter();
     await duckDb.initialize(sqlitePath);
+    await duckDb.rebuildDerivedChain();
     adapter = new DuckDbPortfolioAnalyticsAdapter(duckDb);
   });
 
@@ -80,8 +81,8 @@ describe('display currency conversion', () => {
 
     // And not merely different — converted at the acquisition date's rate. The ledger
     // holds USD/EUR = 0.9 on 2023-01-02, so EUR/USD is its reciprocal.
-    const eurBasis = new Decimal(inEur[0].totalCostFiat);
-    const usdBasis = new Decimal(inUsd[0].totalCostFiat);
+    const eurBasis = new Decimal(inEur[0].totalCostFiat!);
+    const usdBasis = new Decimal(inUsd[0].totalCostFiat!);
     expect(eurBasis.equals(new Decimal('3000'))).toBe(true);
     expect(usdBasis.greaterThan(eurBasis)).toBe(true);
     expect(usdBasis.minus(eurBasis.div('0.9')).abs().lessThan('0.0001')).toBe(true);
@@ -167,6 +168,7 @@ describe('display currency conversion', () => {
       .run();
     duckDb = new DuckDbAdapter();
     await duckDb.initialize(sqlitePath);
+    await duckDb.rebuildDerivedChain();
     adapter = new DuckDbPortfolioAnalyticsAdapter(duckDb);
 
     const first = await adapter.getHoldingsSnapshot('acc-1', 'EUR');
@@ -179,7 +181,7 @@ describe('display currency conversion', () => {
     expect(back[0].currency).toBe(first[0].currency);
 
     // The euro read is the untouched basis, not the basis times 1.5: the identity applied no rate.
-    expect(new Decimal(first[0].totalCostFiat).equals(new Decimal('3000'))).toBe(true);
+    expect(new Decimal(first[0].totalCostFiat!).equals(new Decimal('3000'))).toBe(true);
   });
 
   it('returns to the same dollar figure across a round trip through euro', async () => {

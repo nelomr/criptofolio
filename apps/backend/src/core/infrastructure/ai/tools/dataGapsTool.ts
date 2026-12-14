@@ -69,8 +69,12 @@ export function buildDataGapsToolResult(
 
   const payload: DataGapsToolPayload = {
     unvalued: {
-      no_price: unvalued.filter((h) => isConvertible(h.cost_basis)).map(toItem),
-      no_rate: unvalued.filter((h) => !isConvertible(h.cost_basis)).map(toItem),
+      no_price: unvalued
+        .filter((h) => h.basis_trust.kind === 'UNTRUSTED' || (h.cost_basis !== null && isConvertible(h.cost_basis)))
+        .map(toItem),
+      no_rate: unvalued
+        .filter((h) => h.basis_trust.kind !== 'UNTRUSTED' && h.cost_basis !== null && !isConvertible(h.cost_basis))
+        .map(toItem),
     },
     integrity: { groups, totalDefects, needsRecalculation },
     nextTools: [...NEXT_TOOLS],

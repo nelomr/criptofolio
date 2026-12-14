@@ -99,3 +99,18 @@ The AI Advisor `fiscalIntegrityRowsTool` `.strict()` row schema SHALL accept opt
 - **GIVEN** a row payload containing an invalid `backfill_status` shape or an unrecognized extra key
 - **WHEN** `fiscalIntegrityRowsTool` validates the row under `.strict()`
 - **THEN** schema validation MUST fail
+### Requirement: Canonical Untrustworthy Basis Flag Subset
+
+`@criptofolio/shared-types` SHALL export `UNTRUSTWORTHY_BASIS_FLAGS` (`['NEGATIVE_COST_BASIS', 'MISSING_PRICE', 'MISSING_FX_RATE', 'CURRENCY_MISMATCH'] as const`), the `UntrustworthyBasisFlag` union type, and the `isUntrustworthyBasisFlag(flag)` helper as a strict subset of `FIFO_QUALITY_FLAGS`. `FIFO_QUALITY_FLAGS` SHALL preserve its exact 9-member vocabulary and existing SQLite `CHECK` constraints without modification.
+
+#### Scenario: Untrustworthy basis subset preserves the 9-member FIFO vocabulary
+- **GIVEN** the exported `FIFO_QUALITY_FLAGS` and `UNTRUSTWORTHY_BASIS_FLAGS` constants in `@criptofolio/shared-types`
+- **WHEN** every member of `UNTRUSTWORTHY_BASIS_FLAGS` is checked against `FIFO_QUALITY_FLAGS`
+- **THEN** every member MUST belong to `FIFO_QUALITY_FLAGS`
+- **AND** `FIFO_QUALITY_FLAGS` MUST retain its exact 9 members in unchanged order
+
+#### Scenario: Helper classifies basis-invalidating flags exclusively
+- **GIVEN** all members of `FIFO_QUALITY_FLAGS` plus `null` and `undefined`
+- **WHEN** `isUntrustworthyBasisFlag` is evaluated for each value
+- **THEN** it MUST return `true` only for `NEGATIVE_COST_BASIS`, `MISSING_PRICE`, `MISSING_FX_RATE`, and `CURRENCY_MISMATCH`
+- **AND** it MUST return `false` for `CUSTODY_RESIDUAL`, `UNTRACKED_INFLOW`, `CUSTODY_IMBALANCE`, `ORPHAN_LOT`, `UNKNOWN_TX_TYPE`, `null`, and `undefined`

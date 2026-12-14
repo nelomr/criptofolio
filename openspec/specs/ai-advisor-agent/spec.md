@@ -61,19 +61,29 @@ The portfolio snapshot arrives unordered and a holding's value may be absent or 
 - **THEN** its value accessor returns `string | undefined`, so a caller cannot pass a value type that hides the absent case
 
 ### Requirement: Incompleteness Signals Reach The Model With The Figures
-A tool result carrying portfolio figures SHALL also carry the incompleteness signals — `ratesIncomplete`, `pricesIncomplete` (for `portfolio_summary`, derived from the holdings the tool emits and, for `ratesIncomplete`, the use case's own flag), and the count of unvalued holdings — and the agent's instructions SHALL require an incomplete total to be reported as incomplete.
+(Previously: surfaced `ratesIncomplete`, `pricesIncomplete`, and unvalued holdings without `excludedFlaggedLots` or per-holding `basisTrust`.)
+
+Tool results carrying portfolio or KPI figures SHALL include `ratesIncomplete`, `pricesIncomplete`, unvalued holding count, `excludedFlaggedLots`, and per-holding `basisTrust`. `reportsIncompleteFigures` SHALL return `true` when `excludedFlaggedLots > 0` or any holding carries `basisTrust.kind !== 'TRUSTED'`, alongside existing price/rate checks. Instructions SHALL require reporting incomplete totals as incomplete.
 
 #### Scenario: Flags are passed through, not dropped
-- **WHEN** a convertible holding in the `GetPortfolioSummaryUseCase` response has no resolved value
-- **THEN** the tool result carries `pricesIncomplete: true` and the count of unvalued holdings, rather than presenting the total as complete
+- **GIVEN** a convertible holding in `GetPortfolioSummaryUseCase` has no resolved value
+- **WHEN** `portfolio_summary` builds its result
+- **THEN** it MUST carry `pricesIncomplete: true` and the unvalued holding count
 
-#### Scenario: An absent figure is never defaulted
-- **WHEN** a monetary field is absent or unconvertible in the use-case response
-- **THEN** the tool result represents it as unvalued and never substitutes `'0'`, `null`, or an empty string that reads as a value
+#### Scenario: Excluded flagged lots mark figures incomplete
+- **GIVEN** `portfolio_summary`, `account_holdings`, `holding_detail`, or `kpis` returns `excludedFlaggedLots > 0` or a `PARTIAL`/`UNTRUSTED` holding
+- **WHEN** `reportsIncompleteFigures` inspects the result
+- **THEN** it MUST return `true` so `completed.figuresIncomplete` is `true`
+
+#### Scenario: Absent or untrusted figures are never defaulted
+- **GIVEN** a monetary field is absent, unconvertible, or withheld due to `UNTRUSTED` basis
+- **WHEN** a tool projects the use-case response
+- **THEN** it MUST emit unvalued or `null` and MUST NEVER substitute `'0'`
 
 #### Scenario: Instructions require the caveat
-- **WHEN** the instruction string is inspected
-- **THEN** it directs the agent to state that a total is partial whenever a tool result reports an incompleteness signal
+- **GIVEN** any request context
+- **WHEN** the advisor instructions are inspected
+- **THEN** they MUST direct the agent to disclose partial totals whenever any incompleteness signal is set
 
 ### Requirement: No Path From The AI Layer To The FIFO Engine
 Tool factories SHALL receive only the constructed use-case instances they wrap, and SHALL be given no access to `ILedgerPort`, `ITaxCalculatorPort`, `IDatabasePort`, or any DuckDB connection. Reading accounts for `account_holdings`, derivatives PnL, lot custody locations, and spot transactions SHALL go through injected use cases, never through those ports. This change SHALL introduce no new ordering, partitioning, or disposal-generating code in the AI subtree, and `custody_locations` and `tax_year_comparison` SHALL remain separate tools that never combine the custody ordering with the tax FIFO ordering.
@@ -446,23 +456,29 @@ Each resolved model-chain entry SHALL be classified as `local` (provider `ollama
 - **THEN** the result contains at most 120 points selected by even positional stride, an `omittedCount`, and `downsampleSeries` performs no comparison of any point's numeric field
 
 ### Requirement: Live Prices Tool Reads The Existing Snapshot, Never Opens A Connection
-The `live_prices` tool SHALL read `IPriceHistoryPort.getLatest` for each requested symbol and SHALL NOT open a new market-data provider connection or subscribe to a stream. Its result SHALL carry price, timestamp, provider, and a computed staleness age per symbol.
+(Previously: `portfolio_summary` computed `totalUnrealizedPnlFiat` over all valued holdings without excluding untrusted open lots.)
+
+`live_prices` SHALL read `IPriceHistoryPort.getLatest` per symbol without opening a market-data connection, returning price, timestamp, provider, and staleness age. `portfolio_summary` SHALL share that `IPriceHistoryPort` snapshot and compute `totalUnrealizedPnlFiat` over matched trustworthy open lots (`trustedEquity - trustedCostBasis`, or `null` when zero trustworthy valued lots exist alongside flagged lots).
 
 #### Scenario: No new connection is opened
-- **WHEN** the `live_prices` tool runs
-- **THEN** it calls only `IPriceHistoryPort.getLatest` for each requested symbol and starts no `IMarketDataProvider` connection and no `StreamNormalizedMarketDataUC` execution of its own
+- **GIVEN** `live_prices` is invoked for symbols
+- **WHEN** it executes
+- **THEN** it MUST call only `IPriceHistoryPort.getLatest` and start no `IMarketDataProvider` connection or `StreamNormalizedMarketDataUC`
 
-#### Scenario: An untracked symbol is reported, not fabricated
-- **WHEN** a requested symbol has no cached entry
-- **THEN** it appears in a `notTracked` list rather than a fabricated price
+#### Scenario: Untracked symbol is reported, not fabricated
+- **GIVEN** a requested symbol has no cached entry
+- **WHEN** `live_prices` executes
+- **THEN** it MUST appear in `notTracked` without a fabricated price
 
 #### Scenario: portfolio_summary and live_prices share the model's only view of prices
-- **WHEN** the `portfolio_summary` tool's injected `livePrices` and the `live_prices` tool are compared
-- **THEN** both read from the same `IPriceHistoryPort` snapshot, and neither tool accepts a price or a currency conversion as a model-suppliable input
+- **GIVEN** `portfolio_summary` injected `livePrices` and `live_prices`
+- **WHEN** both execute
+- **THEN** both MUST read the same `IPriceHistoryPort` snapshot and neither MUST accept model-supplied prices or FX rates
 
-#### Scenario: portfolio_summary totals reconcile with its holdings
-- **WHEN** a snapshot re-values any holding
-- **THEN** `totalEquityFiat` equals the sum of the values of every valued holding (ranked and omitted), `totalUnrealizedPnlFiat` equals equity minus cost basis over that set, `totalRealizedPnlFiat` equals the FIFO KPI figure regardless of prices, and `pricesIncomplete` is true if and only if a holding with a convertible cost basis is unvalued
+#### Scenario: portfolio_summary totals reconcile with matched trustworthy holdings
+- **GIVEN** a snapshot with at least one `PARTIAL` or `UNTRUSTED` valued holding
+- **WHEN** `portfolio_summary` projects totals
+- **THEN** `totalEquityFiat` MUST sum all valued holdings, `totalUnrealizedPnlFiat` MUST equal `trustedEquity - trustedCostBasis` (`null` if zero trustworthy valued lots exist), `excludedFlaggedLots` MUST count excluded flagged open lots, `totalRealizedPnlFiat` MUST equal the FIFO KPI figure, and `pricesIncomplete` MUST reflect unvalued convertible holdings
 
 ### Requirement: Paginated Drill-Downs Replace Silent Dropping
 `fiscal_integrity_rows`, `token_lots`, and `tx_search` SHALL page through, respectively, `GetFiscalIntegrityUseCase`'s full `rows`, `GetTokenHistoryUseCase`'s full lot list, and `SearchSpotTransactionsUseCase`'s filtered set, using the resolved execution profile's page size (`rowsPageSize` / `lotsPageSize` / `rowsPageSize`). Each result SHALL carry `page`, `pageSize`, `totalPages`, and `totalCount`.
@@ -707,3 +723,11 @@ The tools `holding_detail`, `account_holdings`, `tax_year_comparison`, `derivati
 - **WHEN** two requests resolve the same profile with different locales
 - **THEN** the instruction prefix is byte-identical
 
+### Requirement: Cost-Basis Trust Surfaces Across Strict Advisor Tool Schemas
+
+The `.strict()` output schemas of `portfolio_summary`, `account_holdings`, `holding_detail`, `kpis`, and `breakeven_price` SHALL expose `basisTrust` (`holdingBasisTrustSchema`), `excludedFlaggedLots`, nullable matched-lot cost/PnL/ROI fields, and `breakeven_price`'s `untrusted_cost_basis` arm while honoring metered character budgets (4000 chars for `portfolio_summary`). `metricDefinitions.ts` entries for `cost_basis` and `unrealized_pnl` (`en` and `es`) SHALL describe matched trustworthy open lots with no example numbers.
+
+#### Scenario: Strict schemas validate trust payloads within metered budgets
+- **GIVEN** holdings with `TRUSTED`, `PARTIAL`, and `UNTRUSTED` arms
+- **WHEN** the five tools validate and budget outputs
+- **THEN** each `.strict()` schema MUST accept valid trust payloads, reject extra keys, and fit its metered character budget

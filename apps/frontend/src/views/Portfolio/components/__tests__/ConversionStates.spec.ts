@@ -49,6 +49,7 @@ function holding(costBasis: ConvertedAmount): HoldingEntity {
     currency: 'EUR',
     portfolioLocations: ['Kraken'],
     costBasis,
+    basisTrust: { kind: 'TRUSTED' },
   }
 }
 

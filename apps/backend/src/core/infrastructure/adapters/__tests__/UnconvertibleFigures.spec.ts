@@ -237,7 +237,8 @@ async function holdingOf(
  * shape of the defect.
  */
 function costBasisOf(row: HoldingsSnapshot): ConvertedAmount {
-  const value: ConvertedAmount | undefined = row.costBasis;
+  const value: ConvertedAmount | null | undefined = row.costBasis;
+  expect(value, `holding ${row.symbol} returned no costBasis`).not.toBeNull();
   expect(value, `holding ${row.symbol} returned no costBasis`).toBeDefined();
   return value!;
 }
@@ -328,17 +329,27 @@ describe('unconvertible display figures', () => {
 
     expect(await qualityFlagOf(fixture, 'ETH')).toBe('MISSING_FX_RATE');
 
-    // Asked for in its own reporting currency, no display conversion is required at all — so
-    // the defect and the outcome disagree, which is only possible because they are two signals.
-    const inEur = costBasisOf(await holdingOf(fixture, 'ETH', 'EUR'));
-    expect(inEur.kind).toBe('NATIVE');
-    expect(isConvertible(inEur)).toBe(true);
+    // Because MISSING_FX_RATE invalidates the lot's cost basis, an all-flagged holding reports
+    // UNTRUSTED and withholds costBasis as null (never fabricating a NATIVE '0' cost basis) in
+    // either display currency, while leaving the persisted lot quality flag untouched.
+    const inEur = await holdingOf(fixture, 'ETH', 'EUR');
+    expect(inEur.basisTrust).toEqual({
+      kind: 'UNTRUSTED',
+      excludedLotCount: 1,
+      flags: ['MISSING_FX_RATE'],
+    });
+    expect(inEur.costBasis).toBeNull();
+    expect(inEur.totalCostFiat).toBeNull();
     expect(await qualityFlagOf(fixture, 'ETH')).toBe('MISSING_FX_RATE');
 
-    // Asked for in USD, the display conversion fails too — for its own reason, and without
-    // changing the flag.
-    const inUsd = costBasisOf(await holdingOf(fixture, 'ETH', 'USD'));
-    expect(inUsd.kind).toBe('UNCONVERTIBLE');
+    const inUsd = await holdingOf(fixture, 'ETH', 'USD');
+    expect(inUsd.basisTrust).toEqual({
+      kind: 'UNTRUSTED',
+      excludedLotCount: 1,
+      flags: ['MISSING_FX_RATE'],
+    });
+    expect(inUsd.costBasis).toBeNull();
+    expect(inUsd.totalCostFiat).toBeNull();
     expect(await qualityFlagOf(fixture, 'ETH')).toBe('MISSING_FX_RATE');
   });
 
@@ -361,9 +372,9 @@ describe('unconvertible display figures', () => {
     // absence distinguishable from a lot genuinely acquired for free. Passing it through at a
     // factor of one instead would put 500 EUR into a dollar total as 500 USD.
     const converted = new Decimal('1000').times(EUR_USD_ON('2024-01-15'));
-    expect(new Decimal(kpis.totalCostBasis).equals(converted)).toBe(true);
+    expect(new Decimal(kpis.totalCostBasis!).equals(converted)).toBe(true);
     expect(
-      new Decimal(kpis.totalCostBasis).equals(converted.plus('500')),
+      new Decimal(kpis.totalCostBasis!).equals(converted.plus('500')),
       'the unconvertible lot was added to a dollar total at its unconverted euro value',
     ).toBe(false);
   });
@@ -378,7 +389,7 @@ describe('unconvertible display figures', () => {
 
     expect(kpis.ratesIncomplete).toBe(false);
     expect(
-      new Decimal(kpis.totalCostBasis).equals(new Decimal('1000').times(EUR_USD_ON('2024-01-15'))),
+      new Decimal(kpis.totalCostBasis!).equals(new Decimal('1000').times(EUR_USD_ON('2024-01-15'))),
     ).toBe(true);
   });
 
@@ -404,7 +415,7 @@ describe('unconvertible display figures', () => {
     // The unpriced asset still contributes nothing to equity; separating the signals must not
     // reintroduce it. Its basis, in contrast, converts normally — the gap is in the valuation.
     expect(
-      new Decimal(kpis.totalCostBasis).equals(
+      new Decimal(kpis.totalCostBasis!).equals(
         new Decimal('1250').times(EUR_USD_ON('2024-01-15')),
       ),
     ).toBe(true);

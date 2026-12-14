@@ -234,6 +234,68 @@ export const priceBackfillStatusSchema = z.discriminatedUnion('kind', [
 export type PriceBackfillStatus = z.infer<typeof priceBackfillStatusSchema>;
 
 // ---------------------------------------------------------------------------
+// Cost-basis trustworthiness contract
+// ---------------------------------------------------------------------------
+
+/**
+ * The strict subset of `FIFO_QUALITY_FLAGS` that invalidates an open tax lot's cost basis
+ * for holding valuation, KPI unrealized PnL/ROI, and scenario breakeven calculations.
+ *
+ * Non-basis flags (`CUSTODY_RESIDUAL`, `UNTRACKED_INFLOW`, `CUSTODY_IMBALANCE`, `ORPHAN_LOT`,
+ * `UNKNOWN_TX_TYPE`) and unflagged (`null`/`undefined`) lots remain basis-trustworthy.
+ */
+export const UNTRUSTWORTHY_BASIS_FLAGS = [
+  'NEGATIVE_COST_BASIS',
+  'MISSING_PRICE',
+  'MISSING_FX_RATE',
+  'CURRENCY_MISMATCH',
+] as const satisfies readonly FifoQualityFlag[];
+export type UntrustworthyBasisFlag = (typeof UNTRUSTWORTHY_BASIS_FLAGS)[number];
+
+const UNTRUSTWORTHY_BASIS_FLAG_SET: ReadonlySet<string> = new Set<string>(
+  UNTRUSTWORTHY_BASIS_FLAGS,
+);
+
+/** Whether a quality flag invalidates a lot's cost basis. */
+export function isUntrustworthyBasisFlag(
+  flag: string | null | undefined,
+): flag is UntrustworthyBasisFlag {
+  return typeof flag === 'string' && UNTRUSTWORTHY_BASIS_FLAG_SET.has(flag);
+}
+
+const untrustworthyBasisFlagArraySchema = z
+  .array(z.enum(UNTRUSTWORTHY_BASIS_FLAGS))
+  .min(1)
+  .refine((flags) => new Set(flags).size === flags.length, {
+    message: 'flags must be deduplicated',
+  });
+
+/**
+ * Discriminated union describing the cost-basis trustworthiness of a holding's open tax lots:
+ * - `TRUSTED`: all open lots are basis-trustworthy;
+ * - `PARTIAL`: at least one trustworthy and at least one untrustworthy open lot;
+ * - `UNTRUSTED`: zero trustworthy open lots and at least one untrustworthy open lot.
+ */
+export const holdingBasisTrustSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('TRUSTED') }).strict(),
+  z
+    .object({
+      kind: z.literal('PARTIAL'),
+      excludedLotCount: z.number().int().min(1),
+      flags: untrustworthyBasisFlagArraySchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('UNTRUSTED'),
+      excludedLotCount: z.number().int().min(1),
+      flags: untrustworthyBasisFlagArraySchema,
+    })
+    .strict(),
+]);
+export type HoldingBasisTrust = z.infer<typeof holdingBasisTrustSchema>;
+
+// ---------------------------------------------------------------------------
 // Account naming contracts
 // ---------------------------------------------------------------------------
 

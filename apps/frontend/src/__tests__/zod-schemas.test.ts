@@ -139,6 +139,100 @@ describe('ExternalPortfolioSummarySchema', () => {
     const result = ExternalPortfolioSummarySchema.safeParse({ holdings: [] });
     expect(result.success).toBe(false);
   });
+
+  it('preserves basis_trust, excluded_flagged_lots, and null cost basis / avg price / unrealized PnL without coercing to 0', () => {
+    const raw = {
+      metrics: {
+        total_equity_fiat: '250.00',
+        total_cost_basis_fiat: null,
+        total_realized_pnl_fiat: '0.00',
+        total_unrealized_pnl_fiat: null,
+        total_pnl_fiat: null,
+        excluded_flagged_lots: 1,
+        currency: 'EUR',
+        rates_incomplete: false,
+        prices_incomplete: false,
+      },
+      holdings: [
+        {
+          id: 'asset-hbar',
+          symbol: 'HBAR',
+          amount: '1250',
+          trusted_amount: '0',
+          trusted_value_fiat: null,
+          avg_price_fiat: null,
+          current_value_fiat: '250.00',
+          cost_basis_fiat: null,
+          unrealized_pnl_fiat: null,
+          pnl_fiat: null,
+          currency: 'EUR',
+          portfolio_locations: ['Ledger'],
+          cost_basis: null,
+          basis_trust: {
+            kind: 'UNTRUSTED',
+            excludedLotCount: 1,
+            flags: ['MISSING_PRICE'],
+          },
+        },
+      ],
+    };
+
+    const result = ExternalPortfolioSummarySchema.safeParse(raw);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.metrics.totalEquityFiat).toBe(250);
+      expect(result.data.metrics.totalCostBasisFiat).toBeNull();
+      expect(result.data.metrics.totalUnrealizedPnlFiat).toBeNull();
+      expect(result.data.metrics.totalPnlFiat).toBeNull();
+      expect(result.data.metrics.excludedFlaggedLots).toBe(1);
+
+      const hbar = result.data.holdings[0];
+      expect(hbar.avgPriceFiat).toBeNull();
+      expect(hbar.costBasisFiat).toBeNull();
+      expect(hbar.unrealizedPnlFiat).toBeNull();
+      expect(hbar.pnlFiat).toBeNull();
+      expect(hbar.costBasis).toBeNull();
+      expect(hbar.basisTrust).toEqual({
+        kind: 'UNTRUSTED',
+        excludedLotCount: 1,
+        flags: ['MISSING_PRICE'],
+      });
+    }
+  });
+
+  it('rejects malformed basis_trust payloads via holdingBasisTrustSchema', () => {
+    const raw = {
+      metrics: {
+        total_equity_fiat: '100',
+        total_cost_basis_fiat: '80',
+        total_realized_pnl_fiat: '0',
+        total_unrealized_pnl_fiat: '20',
+        total_pnl_fiat: '20',
+        excluded_flagged_lots: 0,
+        currency: 'EUR',
+        rates_incomplete: false,
+        prices_incomplete: false,
+      },
+      holdings: [
+        {
+          id: 'asset-btc',
+          symbol: 'BTC',
+          amount: '1',
+          avg_price_fiat: '80',
+          current_value_fiat: '100',
+          cost_basis_fiat: '80',
+          unrealized_pnl_fiat: '20',
+          currency: 'EUR',
+          portfolio_locations: ['Kraken'],
+          cost_basis: { kind: 'NATIVE', amount: '80.00', currency: 'EUR' },
+          basis_trust: { kind: 'PARTIAL', excludedLotCount: 0, flags: [] },
+        },
+      ],
+    };
+
+    const result = ExternalPortfolioSummarySchema.safeParse(raw);
+    expect(result.success).toBe(false);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -28,6 +28,7 @@ describe('DuckDbPortfolioAnalyticsAdapter', () => {
 
     process.env.MOCK_MODE = 'false';
     process.env.DUCKDB_PATH = ':memory:';
+    process.env.PARQUET_DATA_PATH = fs.mkdtempSync(path.join(os.tmpdir(), 'analytics-prices-'));
     duckDb = new DuckDbAdapter();
     await duckDb.initialize(sqlitePath);
 
@@ -70,6 +71,11 @@ describe('DuckDbPortfolioAnalyticsAdapter', () => {
       )
       .run();
 
+    await duckDb.execute(
+      `INSERT INTO _price_seed (symbol, close, date, currency) VALUES ('ETH', 2000, DATE '2023-06-01', 'EUR')`,
+    );
+    await duckDb.rebuildDerivedChain();
+
     // Call adapter
     const snapshots = await adapter.getHoldingsSnapshot('acc-1', 'EUR');
 
@@ -77,11 +83,129 @@ describe('DuckDbPortfolioAnalyticsAdapter', () => {
     const eth = snapshots[0];
     expect(eth.symbol).toBe('ETH');
     expect(Number(eth.totalQty)).toBe(2);
+    expect(Number(eth.trustedQty)).toBe(2);
     expect(Number(eth.avgUnitCost)).toBe(1500);
     expect(Number(eth.totalCostFiat)).toBe(3000);
+    expect(Number(eth.currentValueFiat)).toBe(4000);
+    expect(Number(eth.trustedValueFiat)).toBe(4000);
+    expect(Number(eth.unrealizedPnlFiat)).toBe(1000);
+    expect(eth.basisTrust).toEqual({ kind: 'TRUSTED' });
     expect(eth.currency).toBe('EUR');
     expect(eth.portfolioLocations).toBeDefined();
     expect(eth.portfolioLocations).toContain('Binance');
+  });
+
+  it('computes PARTIAL holding figures strictly over trustworthy open lots while keeping full currentValueFiat', async () => {
+    sqliteDb.exec(`
+      INSERT INTO assets (id, symbol) VALUES ('BTC', 'BTC');
+      INSERT INTO accounts (id, name, type) VALUES ('acc-1', 'Binance', 'exchange');
+
+      INSERT INTO spot_transactions
+        (id, id_hash, account_id, tx_type, asset_in_id, amount_in, total_fiat, price_fiat, fiat_currency, timestamp, status)
+      VALUES
+        ('tx-clean', 'h-clean', 'acc-1', 'DEPOSIT', 'BTC', '1.0', '50000.00', '50000.00', 'EUR', '2024-01-01T10:00:00Z', 'COMPLETED'),
+        ('tx-flag',  'h-flag',  'acc-1', 'DEPOSIT', 'BTC', '1.0', '0',        '0',        'EUR', '2024-01-02T10:00:00Z', 'COMPLETED');
+
+      INSERT INTO tax_lots
+        (id, spot_transaction_id, asset_id, account_id, original_qty, remaining_qty,
+         unit_cost_fiat, total_cost_fiat, fiat_currency, acquisition_timestamp, exchange_location,
+         status, quality_flag)
+      VALUES
+        ('lot-clean', 'tx-clean', 'BTC', 'acc-1', '1.0', '1.0', '50000.00', '50000.00', 'EUR',
+         '2024-01-01T10:00:00Z', 'Binance', 'OPEN', NULL),
+        ('lot-flag',  'tx-flag',  'BTC', 'acc-1', '1.0', '1.0', '0.00',     '0.00',     'EUR',
+         '2024-01-02T10:00:00Z', 'Binance', 'OPEN', 'MISSING_PRICE');
+    `);
+
+    await duckDb.execute(
+      `INSERT INTO _price_seed (symbol, close, date, currency) VALUES ('BTC', 60000, DATE '2024-06-01', 'EUR')`,
+    );
+    await duckDb.rebuildDerivedChain();
+
+    const [btc] = await adapter.getHoldingsSnapshot('acc-1', 'EUR');
+    expect(Number(btc.totalQty)).toBe(2);
+    expect(Number(btc.trustedQty)).toBe(1);
+    expect(Number(btc.currentValueFiat)).toBe(120000);
+    expect(Number(btc.trustedValueFiat)).toBe(60000);
+    expect(Number(btc.totalCostFiat)).toBe(50000);
+    expect(Number(btc.avgUnitCost)).toBe(50000);
+    expect(Number(btc.unrealizedPnlFiat)).toBe(10000);
+    expect(btc.basisTrust).toEqual({
+      kind: 'PARTIAL',
+      excludedLotCount: 1,
+      flags: ['MISSING_PRICE'],
+    });
+  });
+
+  it('withholds basis, avgUnitCost, and unrealizedPnlFiat as null (never 0) for UNTRUSTED holdings while preserving market value', async () => {
+    sqliteDb.exec(`
+      INSERT INTO assets (id, symbol) VALUES ('SOL', 'SOL');
+      INSERT INTO accounts (id, name, type) VALUES ('acc-1', 'Binance', 'exchange');
+
+      INSERT INTO spot_transactions
+        (id, id_hash, account_id, tx_type, asset_in_id, amount_in, total_fiat, price_fiat, fiat_currency, timestamp, status)
+      VALUES
+        ('tx-sol-1', 'h-sol-1', 'acc-1', 'DEPOSIT', 'SOL', '60.0', '0', '0', 'EUR', '2024-01-01T10:00:00Z', 'COMPLETED'),
+        ('tx-sol-2', 'h-sol-2', 'acc-1', 'DEPOSIT', 'SOL', '40.0', '0', '0', 'EUR', '2024-01-02T10:00:00Z', 'COMPLETED');
+
+      INSERT INTO tax_lots
+        (id, spot_transaction_id, asset_id, account_id, original_qty, remaining_qty,
+         unit_cost_fiat, total_cost_fiat, fiat_currency, acquisition_timestamp, exchange_location,
+         status, quality_flag)
+      VALUES
+        ('lot-sol-1', 'tx-sol-1', 'SOL', 'acc-1', '60.0', '60.0', '0.00', '0.00', 'EUR',
+         '2024-01-01T10:00:00Z', 'Binance', 'OPEN', 'CURRENCY_MISMATCH'),
+        ('lot-sol-2', 'tx-sol-2', 'SOL', 'acc-1', '40.0', '40.0', '0.00', '0.00', 'EUR',
+         '2024-01-02T10:00:00Z', 'Binance', 'OPEN', 'CURRENCY_MISMATCH');
+    `);
+
+    await duckDb.execute(
+      `INSERT INTO _price_seed (symbol, close, date, currency) VALUES ('SOL', 150, DATE '2024-06-01', 'EUR')`,
+    );
+    await duckDb.rebuildDerivedChain();
+
+    const [sol] = await adapter.getHoldingsSnapshot('acc-1', 'EUR');
+    expect(Number(sol.totalQty)).toBe(100);
+    expect(Number(sol.trustedQty)).toBe(0);
+    expect(Number(sol.currentValueFiat)).toBe(15000);
+    expect(sol.trustedValueFiat).toBeNull();
+    expect(sol.totalCostFiat).toBeNull();
+    expect(sol.avgUnitCost).toBeNull();
+    expect(sol.costBasis).toBeNull();
+    expect(sol.unrealizedPnlFiat).toBeNull();
+    expect(sol.basisTrust).toEqual({
+      kind: 'UNTRUSTED',
+      excludedLotCount: 2,
+      flags: ['CURRENCY_MISMATCH'],
+    });
+  });
+
+  it('counts an external open deposit lot in ledger.tax_lots exactly once after derived-chain rebuild', async () => {
+    sqliteDb.exec(`
+      INSERT INTO assets (id, symbol) VALUES ('ADA', 'ADA');
+      INSERT INTO accounts (id, name, type) VALUES ('acc-1', 'Kraken', 'exchange');
+
+      INSERT INTO spot_transactions
+        (id, id_hash, account_id, tx_type, asset_in_id, amount_in, total_fiat, price_fiat, fiat_currency, timestamp, status)
+      VALUES
+        ('tx-dep', 'h-dep', 'acc-1', 'DEPOSIT', 'ADA', '500.0', '250.00', '0.50', 'EUR', '2024-01-01T10:00:00Z', 'COMPLETED');
+
+      INSERT INTO tax_lots
+        (id, spot_transaction_id, asset_id, account_id, original_qty, remaining_qty,
+         unit_cost_fiat, total_cost_fiat, fiat_currency, acquisition_timestamp, exchange_location,
+         status, quality_flag)
+      VALUES
+        ('lot-dep', 'tx-dep', 'ADA', 'acc-1', '500.0', '500.0', '0.50', '250.00', 'EUR',
+         '2024-01-01T10:00:00Z', 'Kraken', 'OPEN', NULL);
+    `);
+
+    await duckDb.rebuildDerivedChain();
+
+    const [ada] = await adapter.getHoldingsSnapshot('acc-1', 'EUR');
+    expect(Number(ada.totalQty)).toBe(500);
+    expect(Number(ada.trustedQty)).toBe(500);
+    expect(Number(ada.totalCostFiat)).toBe(250);
+    expect(ada.basisTrust).toEqual({ kind: 'TRUSTED' });
   });
 
   it('[Strict TDD] should aggregate derivatives realized PnL, funding, and fees by contract', async () => {

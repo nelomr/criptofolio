@@ -1,24 +1,24 @@
-import type { ConvertedAmount } from '@criptofolio/shared-types';
+import type { ConvertedAmount, HoldingBasisTrust } from '@criptofolio/shared-types';
 
 export interface HoldingsSnapshot {
   assetId: string;
   symbol: string;
   totalQty: string;
-  avgUnitCost: string;
-  totalCostFiat: string;
+  trustedQty: string;
+  trustedValueFiat?: string | null;
+  avgUnitCost: string | null;
+  totalCostFiat: string | null;
   /**
-   * How the cost basis reached the requested currency, or why it could not.
+   * How the trustworthy cost basis reached the requested currency, or why it could not.
    *
-   * Separate from `totalCostFiat`, which is always the honest number: when the outcome is
-   * `UNCONVERTIBLE` that number is still in the lot's native currency, and this field is the
-   * only thing that says so. A conversion failing is not a lot quality defect — the lot is
-   * sound and the view cannot express it — so it never touches `quality_flag`, and it is not
-   * persistable in principle: the display currency is unknown at materialisation time.
+   * `null` when `basisTrust.kind === 'UNTRUSTED'` (zero trustworthy open lots exist, so no cost
+   * basis can be reported or converted without fabricating a zero).
    */
-  costBasis: ConvertedAmount;
+  costBasis: ConvertedAmount | null;
+  basisTrust: HoldingBasisTrust;
   livePrice?: string;
   currentValueFiat?: string;
-  unrealizedPnlFiat?: string;
+  unrealizedPnlFiat?: string | null;
   currency: string;
   portfolioLocations?: string[];
 }

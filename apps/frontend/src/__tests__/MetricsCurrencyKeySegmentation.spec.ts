@@ -25,6 +25,7 @@ function kpisIn(currency: string): CryptoKpis {
     annualizedVolatilityPercent: 0,
     sharpeRatio: 0,
     currency,
+    excludedFlaggedLots: 0,
   };
 }
 

@@ -9,7 +9,7 @@
 import { computed, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 import type { Money } from '@criptofolio/core-domain'
-import { compareDecimalStrings, FLAG_SEVERITY } from '@criptofolio/shared-types'
+import { compareDecimalStrings, FLAG_SEVERITY, isUntrustworthyBasisFlag } from '@criptofolio/shared-types'
 import type { DisposalType, FifoQualityFlag, FlagSeverity } from '@criptofolio/shared-types'
 import type {
   LotRelocationEntity,
@@ -311,14 +311,15 @@ export function mergeLotTimeline(
 /**
  * Whether a lot's cost basis can carry a profit-or-loss judgement.
  *
- * A flagged lot arrives with its basis forced to `0` because the persisted column is non-nullable, so
- * a zero is ambiguous on its own: it is either a genuinely free acquisition or a figure nobody could
- * resolve. Either way it cannot support a comparison against the current price.
+ * Uses the canonical `isUntrustworthyBasisFlag` rule from `@criptofolio/shared-types` so all four
+ * basis-invalidating flags (`NEGATIVE_COST_BASIS`, `MISSING_PRICE`, `MISSING_FX_RATE`,
+ * `CURRENCY_MISMATCH`) suppress TLH/profitability judgements while non-basis flags (e.g.
+ * `CUSTODY_RESIDUAL`) do not. A non-positive unit cost still cannot support a comparison.
  */
 export function hasTrustworthyBasis(lot: {
   unitCost: Money
   qualityFlag?: FifoQualityFlag | null
 }): boolean {
-  if (lot.qualityFlag) return false
+  if (isUntrustworthyBasisFlag(lot.qualityFlag)) return false
   return lot.unitCost.isPositive()
 }

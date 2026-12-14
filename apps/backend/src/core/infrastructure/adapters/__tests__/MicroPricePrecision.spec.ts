@@ -102,7 +102,7 @@ describe('micro-priced assets keep their significant digits', () => {
     // 1e9 × 0.000000000918695 = 0.918695 exactly. Truncating the unit cost to twelve
     // decimal places yields 0.919 — wrong in the third significant digit.
     expect(micro).toBeDefined();
-    expect(new Decimal(micro!.totalCostFiat).equals(new Decimal(MICRO_BASIS))).toBe(true);
+    expect(new Decimal(micro!.totalCostFiat!).equals(new Decimal(MICRO_BASIS))).toBe(true);
   });
 
   it('never rounds a cost basis to zero', async () => {
@@ -112,8 +112,8 @@ describe('micro-priced assets keep their significant digits', () => {
     // A zero basis is indistinguishable from "acquired for free" and reads as a
     // hundred-percent gain on the whole position.
     expect(subCut).toBeDefined();
-    expect(new Decimal(subCut!.totalCostFiat).isZero()).toBe(false);
-    expect(new Decimal(subCut!.totalCostFiat).equals(new Decimal(SUB_CUT_BASIS))).toBe(true);
+    expect(new Decimal(subCut!.totalCostFiat!).isZero()).toBe(false);
+    expect(new Decimal(subCut!.totalCostFiat!).equals(new Decimal(SUB_CUT_BASIS))).toBe(true);
   });
 
   it('keeps the same precision through the KPI cost basis', async () => {
@@ -121,7 +121,7 @@ describe('micro-priced assets keep their significant digits', () => {
 
     // 0.918695 + 0.1 = 1.018695, which rounds to 1.02 at the KPI's two decimals.
     // Under the twelve-place cut the second lot contributes 0 and this reads 0.92.
-    expect(new Decimal(kpis.totalCostBasis).equals(new Decimal('1.02'))).toBe(true);
+    expect(new Decimal(kpis.totalCostBasis!).equals(new Decimal('1.02'))).toBe(true);
   });
 });
 
@@ -198,9 +198,9 @@ describe('both ends of the range survive together', () => {
 
     // 1000 × 99999.5 = 99,999,500 — eight integer digits, the chain's ceiling, and
     // four orders of magnitude above any realistic unit cost or portfolio total.
-    expect(new Decimal(whale!.totalCostFiat).equals(new Decimal('99999500'))).toBe(true);
+    expect(new Decimal(whale!.totalCostFiat!).equals(new Decimal('99999500'))).toBe(true);
     // 1e-8 × 9.18695e-10 — a genuine non-zero that must not collapse.
-    expect(new Decimal(micro!.totalCostFiat).isZero()).toBe(false);
+    expect(new Decimal(micro!.totalCostFiat!).isZero()).toBe(false);
   });
 
   it('fails loudly rather than silently past the chain ceiling', async () => {

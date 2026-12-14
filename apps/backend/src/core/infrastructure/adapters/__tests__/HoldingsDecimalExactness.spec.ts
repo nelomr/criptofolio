@@ -77,6 +77,7 @@ describe('holdings arithmetic is exact', () => {
       `INSERT INTO _price_seed (symbol, close, date, currency)
        VALUES ('XRP', 0.2, DATE '2023-06-15', 'EUR')`,
     );
+    await duckDb.rebuildDerivedChain();
 
     adapter = new DuckDbPortfolioAnalyticsAdapter(duckDb);
   });
@@ -100,7 +101,7 @@ describe('holdings arithmetic is exact', () => {
     const [xrp] = await adapter.getHoldingsSnapshot('acc-1', 'EUR');
 
     const value = new Decimal(xrp.currentValueFiat ?? '0');
-    const basis = new Decimal(xrp.totalCostFiat);
+    const basis = new Decimal(xrp.totalCostFiat!);
     const pnl = new Decimal(xrp.unrealizedPnlFiat ?? '0');
 
     // Three figures a user sees side by side. Computed in DOUBLE they disagree in

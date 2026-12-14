@@ -13,10 +13,13 @@ function holding(symbol: string, amount: string, value: string | undefined, cost
     id: `asset-${symbol}`,
     symbol,
     amount,
+    trusted_amount: amount,
     avg_price_fiat: '0',
     cost_basis_fiat: cost,
     cost_basis: { kind: 'NATIVE', amount: cost, currency: 'EUR' },
+    basis_trust: { kind: 'TRUSTED' },
     current_value_fiat: value,
+    trusted_value_fiat: value ?? null,
     currency: 'EUR',
     portfolio_locations: [],
   };
@@ -27,6 +30,7 @@ function summary(holdings: PortfolioHoldingDto[], currency = 'EUR'): PortfolioSu
     metrics: {
       rates_incomplete: false,
       prices_incomplete: false,
+      excluded_flagged_lots: 0,
       total_equity_fiat: '0',
       total_cost_basis_fiat: '0',
       total_realized_pnl_fiat: '0',
@@ -119,6 +123,82 @@ describe('GetPortfolioScenarioUseCase', () => {
       symbol: 'XYZ',
       currency: 'EUR',
     });
+  });
+
+  it('computes breakeven over trusted_amount for PARTIAL holdings and forwards basisTrust', async () => {
+    const partialBtc: PortfolioHoldingDto = {
+      id: 'asset-BTC',
+      symbol: 'BTC',
+      amount: '2',
+      trusted_amount: '1',
+      avg_price_fiat: '50000',
+      cost_basis_fiat: '50000',
+      cost_basis: { kind: 'NATIVE', amount: '50000', currency: 'EUR' },
+      basis_trust: { kind: 'PARTIAL', excludedLotCount: 1, flags: ['MISSING_PRICE'] },
+      current_value_fiat: '120000',
+      trusted_value_fiat: '60000',
+      currency: 'EUR',
+      portfolio_locations: [],
+    };
+    const { useCase } = build(summary([partialBtc]));
+
+    expect(await useCase.breakeven({ ...scope, symbol: 'BTC' })).toEqual({
+      kind: 'computed',
+      symbol: 'BTC',
+      avgUnitCost: '50000',
+      basisTrust: { kind: 'PARTIAL', excludedLotCount: 1, flags: ['MISSING_PRICE'] },
+      currency: 'EUR',
+    });
+  });
+
+  it('retains UNTRUSTED holdings with live prices for positionValue/shock/concentration while returning untrusted_cost_basis on breakeven', async () => {
+    const untrustedHbar: PortfolioHoldingDto = {
+      id: 'asset-HBAR',
+      symbol: 'HBAR',
+      amount: '1250',
+      trusted_amount: '0',
+      avg_price_fiat: null,
+      cost_basis_fiat: null,
+      cost_basis: null,
+      basis_trust: {
+        kind: 'UNTRUSTED',
+        excludedLotCount: 2,
+        flags: ['MISSING_PRICE', 'NEGATIVE_COST_BASIS'],
+      },
+      current_value_fiat: '250',
+      trusted_value_fiat: null,
+      unrealized_pnl_fiat: null,
+      currency: 'EUR',
+      portfolio_locations: [],
+    };
+    const { useCase } = build(summary([untrustedHbar]));
+
+    expect(await useCase.breakeven({ ...scope, symbol: 'HBAR' })).toEqual({
+      kind: 'untrusted_cost_basis',
+      symbol: 'HBAR',
+      excludedLotCount: 2,
+      flags: ['MISSING_PRICE', 'NEGATIVE_COST_BASIS'],
+      currency: 'EUR',
+    });
+
+    expect(await useCase.positionValue({ ...scope, symbol: 'HBAR', hypotheticalPrice: '0.40' })).toMatchObject({
+      kind: 'computed',
+      symbol: 'HBAR',
+      positionValue: '500',
+      deltaVsCurrent: '250',
+      currency: 'EUR',
+    });
+
+    expect(await useCase.portfolioShock({ ...scope, shock: { kind: 'uniform', pct: '-20' } })).toMatchObject({
+      kind: 'computed',
+      totalBefore: '250',
+      totalAfter: '200',
+      currency: 'EUR',
+    });
+
+    const concentration = await useCase.concentration(scope);
+    expect(concentration.all).toMatchObject({ kind: 'computed', top1Weight: '1' });
+    expect(concentration.unvaluedCount).toBe(0);
   });
 
   it('does no arithmetic of its own: it imports neither Money nor decimal.js', () => {

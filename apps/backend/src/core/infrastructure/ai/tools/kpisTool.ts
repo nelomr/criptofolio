@@ -20,8 +20,8 @@ const kpisPayloadSchema = z
     ratesIncomplete: z.boolean(),
     pricesIncomplete: z.boolean(),
     totalEquity: preciseAmountSchema,
-    totalCostBasis: preciseAmountSchema,
-    totalUnrealizedPnl: preciseAmountSchema,
+    totalCostBasis: preciseAmountSchema.nullable(),
+    totalUnrealizedPnl: preciseAmountSchema.nullable(),
     totalRealizedPnl: preciseAmountSchema,
     allTimeHigh: preciseAmountSchema,
     maxDrawdownPct: z.string(),
@@ -38,9 +38,9 @@ const kpisPayloadSchema = z
     averageR: z.number().optional(),
     bestAsset: assetKpiSummarySchema.nullable().optional(),
     worstAsset: assetKpiSummarySchema.nullable().optional(),
-    totalRoiPercent: z.number().optional(),
-    totalRoiFiat: preciseAmountSchema.optional(),
-    excludedFlaggedLots: z.number().int().nonnegative().optional(),
+    totalRoiPercent: z.number().nullable().optional(),
+    totalRoiFiat: preciseAmountSchema.nullable().optional(),
+    excludedFlaggedLots: z.number().int().nonnegative(),
   })
   .strict();
 

@@ -149,6 +149,12 @@ export const es: I18nDictionary = {
   "portfolio.conversion.rate_basis": "tasas con fecha",
   "portfolio.conversion.incomplete": "posiciones no se pudieron convertir y se muestran en su propia divisa",
   "portfolio.conversion.unconverted": "sin convertir",
+  "portfolio.basis_trust.partial_badge": "{count} lote(s) excluido(s)",
+  "portfolio.basis_trust.partial_tooltip":
+    "Calculado solo con lotes abiertos fiables; {count} lote(s) marcado(s) excluido(s).",
+  "portfolio.basis_trust.untrusted_badge": "Coste sin verificar",
+  "portfolio.basis_trust.untrusted_tooltip":
+    "El coste base se omite porque {count} lote(s) abierto(s) tienen datos de valoración no fiables.",
   "portfolio.no_assets": "No se han encontrado activos en la cartera.",
   "portfolio.subtitle": "Analisis portfolio",
   "portfolio.sync_btn": "Sincronizar Portfolio",
@@ -167,6 +173,9 @@ export const es: I18nDictionary = {
   "metrics.roi_total_label": "ROI Total",
   "metrics.roi_delta_desc": "en 24h",
   "metrics.invested_label": "Invertido",
+  "metrics.excluded_flagged_lots": "{count} lote(s) marcado(s) excluido(s)",
+  "metrics.excluded_flagged_lots_tooltip":
+    "El coste base y el PyG no realizado excluyen {count} lote(s) abierto(s) con datos de valoración no fiables.",
   "metrics.max_drawdown_label": "Max Drawdown",
   "metrics.drawdown_delta_desc": "desde ATH",
   "metrics.recovered_label": "Recuperado",

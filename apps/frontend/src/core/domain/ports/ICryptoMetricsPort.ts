@@ -17,18 +17,19 @@ export interface AssetAllocationItem {
 
 export interface CryptoKpis {
   totalEquityFiat: number;
-  totalCostBasisFiat: number;
-  totalUnrealizedPnlFiat: number;
+  totalCostBasisFiat: number | null;
+  totalUnrealizedPnlFiat: number | null;
   totalRealizedPnlFiat: number;
   allTimeHighFiat: number;
   maxDrawdownPercent: number;
   annualizedVolatilityPercent: number;
   sharpeRatio: number;
   currency: string;
+  excludedFlaggedLots: number;
   // Optional legacy properties for UI cards
-  totalRoiPercent?: number;
-  totalRoiFiat?: number;
-  investedFiat?: number;
+  totalRoiPercent?: number | null;
+  totalRoiFiat?: number | null;
+  investedFiat?: number | null;
   delta24hFiat?: number;
   maxDrawdownFiat?: number;
   recoveredFiat?: number;

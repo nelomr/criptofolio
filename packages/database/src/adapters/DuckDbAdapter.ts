@@ -6,6 +6,7 @@ import {
   FLAG_SEVERITY,
   SYNTHETIC_ACCOUNT_PREFIX,
   fifoEventPolicyRows,
+  isUntrustworthyBasisFlag,
   type FifoQualityFlag,
 } from '@criptofolio/shared-types';
 import type { IAnalyticalDatabasePort } from '../ports/IAnalyticalDatabasePort.js';
@@ -1236,6 +1237,19 @@ export class DuckDbAdapter implements IAnalyticalDatabasePort {
       `);
       await this.publishDerivedRelation('calculated_lot_history_events');
 
+      // Non-materialized open-lot boundary view: joins the materialized calculated tax lots with
+      // `fifo_flag_severity.basis_trustworthy` so downstream KPI and holdings adapters read one
+      // canonical `is_basis_trustworthy` boolean without hardcoding flag lists or touching FIFO.
+      await this.connection.run(`
+        CREATE OR REPLACE VIEW v_open_tax_lots AS
+        SELECT
+            l.*,
+            COALESCE(s.basis_trustworthy, TRUE) AS is_basis_trustworthy
+        FROM v_calculated_tax_lots l
+        LEFT JOIN fifo_flag_severity s ON s.quality_flag = l.quality_flag
+        WHERE l.status IN ('OPEN', 'PARTIAL');
+      `);
+
       // -----------------------------------------------------------------------
       //  Time-Series & Risk Metric Views
       // -----------------------------------------------------------------------
@@ -1725,14 +1739,16 @@ export class DuckDbAdapter implements IAnalyticalDatabasePort {
           `[DuckDbAdapter] '${flag}' maps to severity '${severity}', which is not a member of FLAG_SEVERITIES.`,
         );
       }
-      return `('${flag}', '${severity}', ${resolvableByUser[flag]})`;
+      const basisTrustworthy = !isUntrustworthyBasisFlag(flag);
+      return `('${flag}', '${severity}', ${resolvableByUser[flag]}, ${basisTrustworthy})`;
     });
 
     await this.connection!.run(`
       CREATE OR REPLACE TABLE fifo_flag_severity (
-          quality_flag   VARCHAR PRIMARY KEY,
-          severity       VARCHAR NOT NULL,
-          pending_review BOOLEAN NOT NULL
+          quality_flag      VARCHAR PRIMARY KEY,
+          severity          VARCHAR NOT NULL,
+          pending_review    BOOLEAN NOT NULL,
+          basis_trustworthy BOOLEAN NOT NULL
       );
       INSERT INTO fifo_flag_severity VALUES ${values.join(', ')};
     `);

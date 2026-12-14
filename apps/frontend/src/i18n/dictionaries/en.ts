@@ -148,6 +148,12 @@ export const en: I18nDictionary = {
   "portfolio.conversion.rate_basis": "rates dated",
   "portfolio.conversion.incomplete": "holdings could not be converted and are shown in their own currency",
   "portfolio.conversion.unconverted": "not converted",
+  "portfolio.basis_trust.partial_badge": "{count} lot(s) excluded",
+  "portfolio.basis_trust.partial_tooltip":
+    "Calculated from trustworthy open lots only; {count} flagged lot(s) excluded.",
+  "portfolio.basis_trust.untrusted_badge": "Unverified basis",
+  "portfolio.basis_trust.untrusted_tooltip":
+    "Cost basis is withheld because {count} open lot(s) have untrustworthy valuation data.",
   "portfolio.no_assets": "No assets found in the portfolio.",
   "portfolio.subtitle": "Portfolio Analytics",
   "portfolio.sync_btn": "Sync Portfolio",
@@ -166,6 +172,9 @@ export const en: I18nDictionary = {
   "metrics.roi_total_label": "Total ROI",
   "metrics.roi_delta_desc": "in 24h",
   "metrics.invested_label": "Invested",
+  "metrics.excluded_flagged_lots": "{count} flagged lot(s) excluded",
+  "metrics.excluded_flagged_lots_tooltip":
+    "Cost basis and unrealized P&L exclude {count} open lot(s) with untrustworthy valuation data.",
   "metrics.max_drawdown_label": "Max Drawdown",
   "metrics.drawdown_delta_desc": "from ATH",
   "metrics.recovered_label": "Recovered",

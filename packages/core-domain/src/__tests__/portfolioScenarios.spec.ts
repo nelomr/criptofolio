@@ -77,12 +77,75 @@ describe("positionValueAt", () => {
 });
 
 describe("breakevenPrice", () => {
-  it("is the cost basis divided by the quantity", () => {
-    expect(breakevenPrice([holding("BTC", "2", "100", "30000")], "BTC")).toEqual({
+  it("is the cost basis divided by the quantity for a TRUSTED holding and carries basisTrust", () => {
+    expect(
+      breakevenPrice(
+        [
+          {
+            ...holding("BTC", "2", "100", "30000"),
+            basisTrust: { kind: "TRUSTED" },
+          },
+        ],
+        "BTC",
+      ),
+    ).toEqual({
       kind: "computed",
       symbol: "BTC",
       avgUnitCost: "15000",
+      basisTrust: { kind: "TRUSTED" },
     });
+  });
+
+  it("divides trustworthy cost basis by trustedQuantity for a PARTIAL holding without diluting across excluded lots", () => {
+    const partialHolding: ScenarioHolding = {
+      symbol: "BTC",
+      quantity: "2",
+      trustedQuantity: "1",
+      currentValue: "120000",
+      costBasisFiat: "50000",
+      costBasis: native("50000"),
+      basisTrust: {
+        kind: "PARTIAL",
+        excludedLotCount: 1,
+        flags: ["MISSING_PRICE"],
+      },
+    };
+
+    expect(breakevenPrice([partialHolding], "BTC")).toEqual({
+      kind: "computed",
+      symbol: "BTC",
+      avgUnitCost: "50000",
+      basisTrust: {
+        kind: "PARTIAL",
+        excludedLotCount: 1,
+        flags: ["MISSING_PRICE"],
+      },
+    });
+  });
+
+  it("returns untrusted_cost_basis for an UNTRUSTED holding without avgUnitCost or zero division", () => {
+    const untrustedHolding: ScenarioHolding = {
+      symbol: "BTC",
+      quantity: "2",
+      trustedQuantity: "0",
+      currentValue: "120000",
+      costBasisFiat: null,
+      costBasis: null,
+      basisTrust: {
+        kind: "UNTRUSTED",
+        excludedLotCount: 2,
+        flags: ["MISSING_PRICE", "NEGATIVE_COST_BASIS"],
+      },
+    };
+
+    const result = breakevenPrice([untrustedHolding], "BTC");
+    expect(result).toEqual({
+      kind: "untrusted_cost_basis",
+      symbol: "BTC",
+      excludedLotCount: 2,
+      flags: ["MISSING_PRICE", "NEGATIVE_COST_BASIS"],
+    });
+    expect(result).not.toHaveProperty("avgUnitCost");
   });
 
   it("reports a symbol that is not held", () => {
@@ -96,8 +159,32 @@ describe("breakevenPrice", () => {
     expect(result).not.toHaveProperty("avgUnitCost");
   });
 
-  it("is zero_quantity for an empty position, without dividing", () => {
+  it("is zero_quantity for an empty position or zero trustedQuantity on a non-untrusted holding, without dividing", () => {
     expect(breakevenPrice([holding("BTC", "0", undefined, "30000")], "BTC")).toEqual({
+      kind: "zero_quantity",
+      symbol: "BTC",
+    });
+
+    expect(
+      breakevenPrice(
+        [
+          {
+            symbol: "BTC",
+            quantity: "2",
+            trustedQuantity: "0",
+            currentValue: "120000",
+            costBasisFiat: "50000",
+            costBasis: native("50000"),
+            basisTrust: {
+              kind: "PARTIAL",
+              excludedLotCount: 1,
+              flags: ["MISSING_PRICE"],
+            },
+          },
+        ],
+        "BTC",
+      ),
+    ).toEqual({
       kind: "zero_quantity",
       symbol: "BTC",
     });
@@ -107,6 +194,46 @@ describe("breakevenPrice", () => {
     const result = breakevenPrice([holding("BTC", "4", "1", "12345678901234567890.000000000000000004")], "BTC");
 
     expect(result).toMatchObject({ avgUnitCost: "3086419725308641972.500000000000000001" });
+  });
+});
+
+describe("UNTRUSTED holdings in value/shock/concentration scenarios", () => {
+  it("retains live-valued UNTRUSTED holdings with null costBasis in positionValueAt, applyShock, and concentrationOf", () => {
+    const untrustedValued: ScenarioHolding = {
+      symbol: "HBAR",
+      quantity: "1250",
+      trustedQuantity: "0",
+      currentValue: "250",
+      costBasisFiat: null,
+      costBasis: null,
+      basisTrust: {
+        kind: "UNTRUSTED",
+        excludedLotCount: 1,
+        flags: ["MISSING_PRICE"],
+      },
+    };
+    const portfolio = [holding("BTC", "1", "750", "50000"), untrustedValued];
+
+    expect(positionValueAt(portfolio, "HBAR", "0.4")).toMatchObject({
+      kind: "computed",
+      symbol: "HBAR",
+      positionValue: "500",
+      deltaVsCurrent: "250",
+    });
+
+    const shocked = applyShock(portfolio, { kind: "uniform", pct: "-20" });
+    expect(shocked).toMatchObject({
+      kind: "computed",
+      totalBefore: "1000",
+      totalAfter: "800",
+      delta: "-200",
+    });
+
+    const conc = concentrationOf(portfolio);
+    expect(conc.all).toMatchObject({
+      kind: "computed",
+      top1Weight: "0.75",
+    });
   });
 });
 

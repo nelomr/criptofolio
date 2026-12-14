@@ -13,8 +13,15 @@
  */
 
 import { z } from 'zod'
-import { convertedAmountSchema } from '@criptofolio/shared-types'
-import { numericField } from './CommonSchemaHelpers'
+import { convertedAmountSchema, holdingBasisTrustSchema } from '@criptofolio/shared-types'
+import { numericField, nullableNumericField } from './CommonSchemaHelpers'
+
+function firstDefined<T>(...values: Array<T | null | undefined>): T | null {
+  for (const value of values) {
+    if (value !== undefined) return value
+  }
+  return null
+}
 
 // ---------------------------------------------------------------------------
 // ExternalAssetSchema — single holding from the API (raw DTO → domain-ready)
@@ -24,18 +31,22 @@ const externalAssetShape = {
   id: z.string().min(1),
   symbol: z.string().min(1),
   amount: numericField,
+  trusted_amount: numericField.optional(),
+  trusted_value_fiat: nullableNumericField.optional(),
   // Handle field name variants from API DTOs (new *fiat vs legacy *eur)
-  avg_price_fiat: numericField.optional(),
-  avg_price_eur: numericField.optional(),
-  weighted_average_cost: numericField.optional(),
+  // Nullable fields preserve `null` for UNTRUSTED holdings — never coerce to 0.
+  avg_price_fiat: nullableNumericField.optional(),
+  avg_price_eur: nullableNumericField.optional(),
+  weighted_average_cost: nullableNumericField.optional(),
   current_value_fiat: numericField.optional(),
   current_value_eur: numericField.optional(),
-  cost_basis_fiat: numericField.optional(),
-  cost_basis_eur: numericField.optional(),
-  unrealized_pnl_fiat: numericField.optional(),
-  unrealized_pnl_eur: numericField.optional(),
-  pnl_fiat: numericField.optional(),
-  pnl_eur: numericField.optional(),
+  cost_basis_fiat: nullableNumericField.optional(),
+  cost_basis_eur: nullableNumericField.optional(),
+  unrealized_pnl_fiat: nullableNumericField.optional(),
+  unrealized_pnl_eur: nullableNumericField.optional(),
+  pnl_fiat: nullableNumericField.optional(),
+  pnl_eur: nullableNumericField.optional(),
+  basis_trust: holdingBasisTrustSchema.default({ kind: 'TRUSTED' }),
   currency: z.string().default('USD'),
   portfolio_locations: z.array(z.string()).default([]),
 }
@@ -43,15 +54,32 @@ const externalAssetShape = {
 type ExternalAssetRaw = z.infer<z.ZodObject<typeof externalAssetShape>>
 
 function toDomainAsset(raw: ExternalAssetRaw) {
+  const avgPriceFiat = firstDefined(
+    raw.avg_price_fiat,
+    raw.avg_price_eur,
+    raw.weighted_average_cost,
+  )
+  const costBasisFiat = firstDefined(raw.cost_basis_fiat, raw.cost_basis_eur)
+  const unrealizedPnlFiat = firstDefined(raw.unrealized_pnl_fiat, raw.unrealized_pnl_eur)
+  const pnlFiat = firstDefined(
+    raw.pnl_fiat,
+    raw.pnl_eur,
+    raw.unrealized_pnl_fiat,
+    raw.unrealized_pnl_eur,
+  )
+
   return {
     id: raw.id,
     symbol: raw.symbol,
     amount: raw.amount,
-    avgPriceFiat: raw.avg_price_fiat ?? raw.avg_price_eur ?? raw.weighted_average_cost ?? 0,
+    trustedAmount: raw.trusted_amount,
+    trustedValueFiat: raw.trusted_value_fiat,
+    avgPriceFiat,
     currentValueFiat: raw.current_value_fiat ?? raw.current_value_eur ?? 0,
-    costBasisFiat: raw.cost_basis_fiat ?? raw.cost_basis_eur ?? 0,
-    unrealizedPnlFiat: raw.unrealized_pnl_fiat ?? raw.unrealized_pnl_eur ?? 0,
-    pnlFiat: raw.pnl_fiat ?? raw.pnl_eur ?? raw.unrealized_pnl_fiat ?? raw.unrealized_pnl_eur ?? 0,
+    costBasisFiat,
+    unrealizedPnlFiat,
+    pnlFiat,
+    basisTrust: raw.basis_trust,
     currency: raw.currency,
     portfolioLocations: raw.portfolio_locations,
   }
@@ -66,13 +94,14 @@ export type ExternalAssetDTO = z.infer<typeof ExternalAssetSchema>
 // ---------------------------------------------------------------------------
 
 /**
- * `cost_basis` is required here and absent from `ExternalAssetSchema`, because only the summary
- * endpoint resolves a display currency. Defaulting it would be worse than rejecting: an amount
- * with no outcome renders identically to a converted one, so a missing outcome would surface as a
- * confidently wrong figure rather than as a failure.
+ * `cost_basis` is required here (and nullable when `basis_trust.kind === 'UNTRUSTED'`) and absent
+ * from `ExternalAssetSchema`, because only the summary endpoint resolves a display currency.
+ * Defaulting an absent key would be worse than rejecting: an amount with no outcome renders
+ * identically to a converted one, so a missing outcome would surface as a confidently wrong figure
+ * rather than as a failure.
  */
 export const ExternalSummaryHoldingSchema = z
-  .object({ ...externalAssetShape, cost_basis: convertedAmountSchema })
+  .object({ ...externalAssetShape, cost_basis: convertedAmountSchema.nullable() })
   .transform((raw) => ({ ...toDomainAsset(raw), costBasis: raw.cost_basis }))
 
 // ---------------------------------------------------------------------------
@@ -83,14 +112,16 @@ const ExternalPortfolioMetricsSchema = z
   .object({
     total_equity_fiat: numericField.optional(),
     total_equity_eur: numericField.optional(),
-    total_cost_basis_fiat: numericField.optional(),
-    total_cost_basis_eur: numericField.optional(),
+    total_cost_basis_fiat: nullableNumericField.optional(),
+    total_cost_basis_eur: nullableNumericField.optional(),
     total_realized_pnl_fiat: numericField.optional(),
     total_realized_pnl_eur: numericField.optional(),
-    total_unrealized_pnl_fiat: numericField.optional(),
-    total_unrealized_pnl_eur: numericField.optional(),
-    total_pnl_fiat: numericField.optional(),
-    total_pnl_eur: numericField.optional(),
+    total_unrealized_pnl_fiat: nullableNumericField.optional(),
+    total_unrealized_pnl_eur: nullableNumericField.optional(),
+    total_pnl_fiat: nullableNumericField.optional(),
+    total_pnl_eur: nullableNumericField.optional(),
+    excluded_flagged_lots: z.number().int().nonnegative().optional(),
+    excludedFlaggedLots: z.number().int().nonnegative().optional(),
     currency: z.string().default('USD'),
     // Two independent booleans, not one union: a portfolio can genuinely be in all four
     // combinations, and the remedies differ — a missing price is fixed by seeding the price
@@ -100,16 +131,27 @@ const ExternalPortfolioMetricsSchema = z
   })
   .transform((raw) => {
     const totalEquityFiat = raw.total_equity_fiat ?? raw.total_equity_eur ?? 0
-    const totalCostBasisFiat = raw.total_cost_basis_fiat ?? raw.total_cost_basis_eur ?? 0
+    const totalCostBasisFiat = firstDefined(raw.total_cost_basis_fiat, raw.total_cost_basis_eur)
     const totalRealizedPnlFiat = raw.total_realized_pnl_fiat ?? raw.total_realized_pnl_eur ?? 0
-    const totalUnrealizedPnlFiat = raw.total_unrealized_pnl_fiat ?? raw.total_unrealized_pnl_eur ?? 0
-    const totalPnlFiat = raw.total_pnl_fiat ?? raw.total_pnl_eur ?? (totalUnrealizedPnlFiat + totalRealizedPnlFiat)
+    const totalUnrealizedPnlFiat = firstDefined(
+      raw.total_unrealized_pnl_fiat,
+      raw.total_unrealized_pnl_eur,
+    )
+    const hasExplicitTotalPnl =
+      raw.total_pnl_fiat !== undefined || raw.total_pnl_eur !== undefined
+    const totalPnlFiat = hasExplicitTotalPnl
+      ? firstDefined(raw.total_pnl_fiat, raw.total_pnl_eur)
+      : totalUnrealizedPnlFiat === null
+        ? null
+        : totalUnrealizedPnlFiat + totalRealizedPnlFiat
+
     return {
       totalEquityFiat,
       totalCostBasisFiat,
       totalRealizedPnlFiat,
       totalUnrealizedPnlFiat,
       totalPnlFiat,
+      excludedFlaggedLots: raw.excluded_flagged_lots ?? raw.excludedFlaggedLots ?? 0,
       currency: raw.currency,
       ratesIncomplete: raw.rates_incomplete,
       pricesIncomplete: raw.prices_incomplete,

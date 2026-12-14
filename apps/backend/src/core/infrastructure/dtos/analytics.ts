@@ -1,15 +1,24 @@
 import { z } from 'zod';
-import { TaxLotSchema, TaxLotEventSchema } from '@criptofolio/shared-types';
+import {
+  TaxLotSchema,
+  TaxLotEventSchema,
+  convertedAmountSchema,
+  holdingBasisTrustSchema,
+} from '@criptofolio/shared-types';
 
 export const HoldingsSnapshotSchema = z.object({
   assetId: z.string(),
   symbol: z.string(),
   totalQty: z.string(),
-  avgUnitCost: z.string(),
-  totalCostFiat: z.string(),
+  trustedQty: z.string(),
+  trustedValueFiat: z.string().nullable().optional(),
+  avgUnitCost: z.string().nullable(),
+  totalCostFiat: z.string().nullable(),
+  costBasis: convertedAmountSchema.nullable(),
+  basisTrust: holdingBasisTrustSchema,
   livePrice: z.string().optional(),
   currentValueFiat: z.string().optional(),
-  unrealizedPnlFiat: z.string().optional(),
+  unrealizedPnlFiat: z.string().nullable().optional(),
   currency: z.string().min(3).max(3),
   portfolioLocations: z.array(z.string()).optional().default([]),
 });

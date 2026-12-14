@@ -3,7 +3,7 @@ import { RequestContext } from '@mastra/core/request-context';
 import { noopObserve } from '@mastra/core/tools';
 import { declaredFieldNames } from '../../__tests__/support/zodSchemaWalk.js';
 import { scenarioPositionValueTool } from '../scenarioPositionValueTool.js';
-import { breakevenPriceTool } from '../breakevenPriceTool.js';
+import { breakevenPriceTool, breakevenPriceToolOutputSchema } from '../breakevenPriceTool.js';
 import { scenarioPortfolioShockTool } from '../scenarioPortfolioShockTool.js';
 import { concentrationRiskTool, concentrationRiskToolInputSchema } from '../concentrationRiskTool.js';
 import type { AdvisorRequestContextValues } from '../../advisorRequestContext.js';
@@ -80,15 +80,53 @@ describe('breakeven_price tool', () => {
     expect(useCase.breakeven).toHaveBeenCalledWith({ ...scope, symbol: 'BTC' });
   });
 
-  it('forwards computed, not_held and zero_quantity outcomes', async () => {
+  it('forwards computed (TRUSTED and PARTIAL), untrusted_cost_basis, not_held and zero_quantity outcomes under its strict schema', async () => {
     for (const outcome of [
-      { kind: 'computed' as const, symbol: 'BTC', avgUnitCost: '15000', currency: 'EUR' },
+      {
+        kind: 'computed' as const,
+        symbol: 'BTC',
+        avgUnitCost: '15000',
+        basisTrust: { kind: 'TRUSTED' as const },
+        currency: 'EUR',
+      },
+      {
+        kind: 'computed' as const,
+        symbol: 'BTC',
+        avgUnitCost: '50000',
+        basisTrust: { kind: 'PARTIAL' as const, excludedLotCount: 1, flags: ['MISSING_PRICE' as const] },
+        currency: 'EUR',
+      },
+      {
+        kind: 'untrusted_cost_basis' as const,
+        symbol: 'HBAR',
+        excludedLotCount: 2,
+        flags: ['MISSING_PRICE' as const, 'NEGATIVE_COST_BASIS' as const],
+        currency: 'EUR',
+      },
       { kind: 'not_held' as const, symbol: 'BTC', currency: 'EUR' },
       { kind: 'zero_quantity' as const, symbol: 'BTC', currency: 'EUR' },
     ]) {
       const tool = breakevenPriceTool({ breakeven: async () => outcome }, config);
-      expect(await exec(tool, { symbol: 'BTC' })).toEqual({ kind: 'ok', payload: outcome });
+      const result = await exec(tool, { symbol: outcome.symbol });
+      expect(result).toEqual({ kind: 'ok', payload: outcome });
+      expect(() => breakevenPriceToolOutputSchema.parse(result)).not.toThrow();
     }
+  });
+
+  it('rejects extra keys on untrusted_cost_basis and computed arms via .strict()', () => {
+    expect(
+      breakevenPriceToolOutputSchema.safeParse({
+        kind: 'ok',
+        payload: {
+          kind: 'untrusted_cost_basis',
+          symbol: 'HBAR',
+          excludedLotCount: 1,
+          flags: ['MISSING_PRICE'],
+          currency: 'EUR',
+          avgUnitCost: '0',
+        },
+      }).success,
+    ).toBe(false);
   });
 
   it('is strict, id-less and currency-less, and its description names the holdings cost basis caveat', () => {

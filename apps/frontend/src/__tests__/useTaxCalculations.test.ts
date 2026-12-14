@@ -6,9 +6,11 @@ import {
   usePagination,
   getEventVariant,
   gainLossClass,
+  hasTrustworthyBasis,
   BADGE_CLASSES,
   BADGE_I18N_KEYS,
 } from '@/views/TaxReport/composables/useTaxCalculations'
+import { UNTRUSTWORTHY_BASIS_FLAGS, type FifoQualityFlag } from '@criptofolio/shared-types'
 import type { TaxTransactionEntity, TaxLotHistoryEvent } from '@/core/domain/models/FiscalEntities'
 import { TransactionIdSchema } from '@/core/infrastructure/dtos/BrandedTypeSchemas'
 
@@ -240,6 +242,31 @@ describe('Tax Calculations Composables', () => {
       for (const v of variants) {
         expect(BADGE_I18N_KEYS[v]).toMatch(/^tax\.audit\./)
       }
+    })
+  })
+
+  describe('hasTrustworthyBasis — canonical 4-flag trust rule', () => {
+    it.each(UNTRUSTWORTHY_BASIS_FLAGS)(
+      'returns false for untrustworthy basis flag %s even with positive unitCost',
+      (flag) => {
+        expect(hasTrustworthyBasis({ unitCost: new Money('100'), qualityFlag: flag })).toBe(false)
+      },
+    )
+
+    it.each<FifoQualityFlag>([
+      'CUSTODY_RESIDUAL',
+      'UNTRACKED_INFLOW',
+      'CUSTODY_IMBALANCE',
+      'ORPHAN_LOT',
+      'UNKNOWN_TX_TYPE',
+    ])('returns true for non-basis flag %s when unitCost is positive', (flag) => {
+      expect(hasTrustworthyBasis({ unitCost: new Money('100'), qualityFlag: flag })).toBe(true)
+    })
+
+    it('returns true for clean lots with positive unitCost and false when unitCost <= 0', () => {
+      expect(hasTrustworthyBasis({ unitCost: new Money('100'), qualityFlag: null })).toBe(true)
+      expect(hasTrustworthyBasis({ unitCost: new Money('0'), qualityFlag: null })).toBe(false)
+      expect(hasTrustworthyBasis({ unitCost: new Money('-5'), qualityFlag: null })).toBe(false)
     })
   })
 })

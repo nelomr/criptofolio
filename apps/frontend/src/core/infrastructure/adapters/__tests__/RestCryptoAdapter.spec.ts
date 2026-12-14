@@ -15,6 +15,9 @@ vi.mock('../../http/BffClient', () => {
     bffClient: {
       api: {
         portfolio: {
+          summary: {
+            $get: vi.fn(),
+          },
           token: {
             ':symbol': {
               history: {
@@ -106,5 +109,123 @@ describe('RestCryptoAdapter.getTokenHistory() — stale status vocabulary', () =
     expect(result.lots[0].status).toBe('OPEN')
     expect(result.history['lot-1'][0].salePrice).toBeNull()
     expect(result.history['lot-1'][0].disposalType).toBe('FEE')
+  })
+})
+
+describe('RestCryptoAdapter.getSummary() — cost-basis trust & ROI without equity-minus-PnL math', () => {
+  it('computes ROI directly from backend totalCostBasisFiat on a partial portfolio instead of totalEquity - unrealizedPnl', async () => {
+    const { bffClient } = await import('../../http/BffClient')
+    // 1 clean BTC @ 50,000 + 1 MISSING_PRICE BTC at live price 60,000 ->
+    // totalEquity = 120,000, trusted cost basis = 50,000, trusted unrealized PnL = 10,000 -> ROI = 20%
+    // (Broken totalEquity - pnl would yield 110,000 basis and 9.09% ROI.)
+    // @ts-expect-error mocked shape
+    bffClient.api.portfolio.summary.$get.mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          metrics: {
+            total_equity_fiat: '120000.00',
+            total_cost_basis_fiat: '50000.00',
+            total_realized_pnl_fiat: '0.00',
+            total_unrealized_pnl_fiat: '10000.00',
+            total_pnl_fiat: '10000.00',
+            excluded_flagged_lots: 1,
+            currency: 'EUR',
+            rates_incomplete: false,
+            prices_incomplete: false,
+          },
+          holdings: [
+            {
+              id: 'asset-btc',
+              symbol: 'BTC',
+              amount: '2',
+              trusted_amount: '1',
+              trusted_value_fiat: '60000.00',
+              avg_price_fiat: '50000.00',
+              current_value_fiat: '120000.00',
+              cost_basis_fiat: '50000.00',
+              unrealized_pnl_fiat: '10000.00',
+              currency: 'EUR',
+              portfolio_locations: ['Kraken'],
+              cost_basis: { kind: 'NATIVE', amount: '50000.00', currency: 'EUR' },
+              basis_trust: {
+                kind: 'PARTIAL',
+                excludedLotCount: 1,
+                flags: ['MISSING_PRICE'],
+              },
+            },
+          ],
+        }),
+    })
+
+    const adapter = new RestCryptoAdapter()
+    const summary = await adapter.getSummary('EUR')
+
+    expect(summary.metrics.totalEquityFiat).toBe(120000)
+    expect(summary.metrics.totalCostBasisFiat).toBe(50000)
+    expect(summary.metrics.totalUnrealizedPnlFiat).toBe(10000)
+    expect(summary.metrics.roiPercentage).toBeCloseTo(20, 4)
+    expect(summary.metrics.excludedFlaggedLots).toBe(1)
+    expect(summary.holdings[0].basisTrust).toEqual({
+      kind: 'PARTIAL',
+      excludedLotCount: 1,
+      flags: ['MISSING_PRICE'],
+    })
+  })
+
+  it('withholds ROI as null and preserves null basis/PnL when all open lots are untrusted', async () => {
+    const { bffClient } = await import('../../http/BffClient')
+    // @ts-expect-error mocked shape
+    bffClient.api.portfolio.summary.$get.mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          metrics: {
+            total_equity_fiat: '250.00',
+            total_cost_basis_fiat: null,
+            total_realized_pnl_fiat: '0.00',
+            total_unrealized_pnl_fiat: null,
+            total_pnl_fiat: null,
+            excluded_flagged_lots: 1,
+            currency: 'EUR',
+            rates_incomplete: false,
+            prices_incomplete: false,
+          },
+          holdings: [
+            {
+              id: 'asset-hbar',
+              symbol: 'HBAR',
+              amount: '1250',
+              trusted_amount: '0',
+              trusted_value_fiat: null,
+              avg_price_fiat: null,
+              current_value_fiat: '250.00',
+              cost_basis_fiat: null,
+              unrealized_pnl_fiat: null,
+              currency: 'EUR',
+              portfolio_locations: ['Ledger'],
+              cost_basis: null,
+              basis_trust: {
+                kind: 'UNTRUSTED',
+                excludedLotCount: 1,
+                flags: ['MISSING_PRICE'],
+              },
+            },
+          ],
+        }),
+    })
+
+    const adapter = new RestCryptoAdapter()
+    const summary = await adapter.getSummary('EUR')
+
+    expect(summary.metrics.totalEquityFiat).toBe(250)
+    expect(summary.metrics.totalCostBasisFiat).toBeNull()
+    expect(summary.metrics.totalUnrealizedPnlFiat).toBeNull()
+    expect(summary.metrics.totalPnlFiat).toBeNull()
+    expect(summary.metrics.roiPercentage).toBeNull()
+    expect(summary.metrics.isBullish).toBe(false)
+    expect(summary.metrics.excludedFlaggedLots).toBe(1)
+    expect(summary.holdings[0].costBasis).toBeNull()
+    expect(summary.holdings[0].basisTrust.kind).toBe('UNTRUSTED')
   })
 })

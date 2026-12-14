@@ -25,33 +25,49 @@ The system SHALL display the KPI values using the strict styling tokens, includi
 - **THEN** the UI SHALL appropriately color code the output and present it with tabular monospace fonts without relying on generic color palettes
 
 ### Requirement: Fix Cost Basis Calculation
-The backend `DuckDbMetricsAdapter.getKpis()` SHALL calculate `totalCostBasis` from `v_calculated_tax_lots` (summing `remaining_qty * unit_cost_fiat` for lots with status `OPEN` or `PARTIAL`) instead of the current incorrect formula `running_balance * close_price` which equals market value. It SHALL read the materialized derived chain directly and SHALL NOT recompute the FIFO, and SHALL NOT pin intermediate results into session temporary tables.
+(Previously: read `v_calculated_tax_lots` excluding two hardcoded flags and computed `totalUnrealizedPnl = totalEquity - totalCostBasis`, mixing all-lots equity with trustworthy-only basis.)
 
-#### Scenario: Cost basis reflects actual acquisition costs
-- **GIVEN** the portfolio has open tax lots with known unit costs
-- **WHEN** the client invokes `GET /api/metrics/kpis`
-- **THEN** `totalCostBasis` SHALL equal the sum of `remaining_qty * unit_cost_fiat` across all OPEN/PARTIAL lots
-- **AND** `totalUnrealizedPnl` SHALL equal `totalEquity - totalCostBasis`
+`DuckDbMetricsAdapter.getKpis()` SHALL read open lots from `v_open_tax_lots` without local flag lists, temporary tables, or FIFO recomputation. `totalEquity` SHALL cover all open lots. `totalCostBasis`, `bestAsset`, and `worstAsset` SHALL cover trustworthy open lots (`is_basis_trustworthy = TRUE`) only. `totalUnrealizedPnl` SHALL equal `trustedEquity - totalCostBasis` over matched trustworthy open lots, or `null` (never `0`) when open lots exist with zero trustworthy lots. `excludedFlaggedLots` SHALL count open lots where `is_basis_trustworthy = FALSE`.
+
+#### Scenario: Cost basis and unrealized PnL match on trustworthy open lots
+- **GIVEN** 1 clean BTC lot (cost 50,000) and 1 `MISSING_PRICE` BTC lot, each valued at 60,000
+- **WHEN** `GET /api/metrics/kpis` is invoked
+- **THEN** `totalEquity` MUST be 120,000, `totalCostBasis` 50,000, `totalUnrealizedPnl` 10,000, and `excludedFlaggedLots` 1
+
+#### Scenario: All four untrustworthy flags are excluded and counted
+- **GIVEN** open lots carrying `NEGATIVE_COST_BASIS`, `MISSING_PRICE`, `MISSING_FX_RATE`, and `CURRENCY_MISMATCH`
+- **WHEN** `getKpis()` executes
+- **THEN** all four MUST be excluded from `totalCostBasis` and `trustedEquity`, and `excludedFlaggedLots` MUST be 4
+
+#### Scenario: Fully untrusted open portfolio withholds unrealized PnL
+- **GIVEN** open lots exist and none has `is_basis_trustworthy = TRUE`
+- **WHEN** `getKpis()` executes
+- **THEN** `totalEquity` MUST equal all open lots' market value and `totalUnrealizedPnl` MUST be `null`, never `0`
 
 #### Scenario: KPI computation reads the materialized chain
+- **GIVEN** the materialized derived chain is built
 - **WHEN** `getKpis()` executes
-- **THEN** its queries MUST read the public derived relations backed by materialized tables
-- **AND** they MUST NOT re-execute the FIFO matching computation
+- **THEN** queries MUST read `v_open_tax_lots` and materialized relations without re-executing FIFO matching
 
 ### Requirement: Total ROI Calculation (Unrealized + Realized)
-The system SHALL compute `totalRoiFiat = totalUnrealizedPnlFiat + totalRealizedPnlFiat` and `totalRoiPercent = (totalRoiFiat / totalCostBasis) * 100`.
+(Previously: computed ROI unconditionally from `totalUnrealizedPnlFiat` and defaulted zero-basis ROI to `0` even for untrusted open lots.)
 
-#### Scenario: ROI includes both unrealized and realized PnL
-- **GIVEN** the portfolio has both open holdings and closed disposals with realized gains
-- **WHEN** the client invokes `GET /api/metrics/kpis`
-- **THEN** `totalRoiFiat` SHALL be the sum of unrealized and realized PnL
-- **AND** `totalRoiPercent` SHALL be `(totalRoiFiat / totalCostBasis) * 100`
+When trustworthy open lots exist (or no open lots exist), the system SHALL compute `totalRoiFiat = totalUnrealizedPnlFiat + totalRealizedPnlFiat` and `totalRoiPercent = (totalRoiFiat / totalCostBasis) * 100` (`0` when zero open lots exist and `totalCostBasis = 0`). When open lots exist with zero trustworthy open lots (`totalUnrealizedPnl` is `null`), `totalRoiFiat` and `totalRoiPercent` SHALL be `null`, never `0`.
 
-#### Scenario: ROI with zero cost basis
-- **WHEN** `totalCostBasis` equals 0
-- **THEN** `totalRoiPercent` SHALL be 0
+#### Scenario: ROI combines matched unrealized and realized PnL
+- **GIVEN** trustworthy open holdings and closed disposals with realized gains
+- **WHEN** `GET /api/metrics/kpis` is invoked
+- **THEN** `totalRoiFiat` MUST equal matched `totalUnrealizedPnlFiat + totalRealizedPnlFiat` and `totalRoiPercent` MUST equal `(totalRoiFiat / totalCostBasis) * 100`
 
----
+#### Scenario: ROI is withheld when open lots are completely untrusted
+- **GIVEN** open lots exist and zero open lots are trustworthy
+- **WHEN** `GET /api/metrics/kpis` is invoked
+- **THEN** `totalRoiFiat` and `totalRoiPercent` MUST be `null`
+
+#### Scenario: ROI with empty open portfolio and zero cost basis
+- **GIVEN** zero open lots (`excludedFlaggedLots = 0`, `totalCostBasis = 0`)
+- **WHEN** `GET /api/metrics/kpis` is invoked
+- **THEN** `totalRoiPercent` MUST be `0`
 
 ### Requirement: 24h Equity Delta
 The backend SHALL compute `delta24hFiat` as the difference between the latest day's total portfolio value and the previous day's total portfolio value.
@@ -138,11 +154,14 @@ The `CryptoKpiCards.vue` component SHALL bind all displayed values dynamically t
 ---
 
 ### Requirement: Frontend DTO ROI Fix
-The `CryptoMetricsSchemas.ts` Zod transform SHALL compute `totalRoiFiat` as `totalUnrealizedPnlFiat + totalRealizedPnlFiat` (not just unrealized) and `totalRoiPercent` as `(totalRoiFiat / totalCostBasisFiat) * 100`.
+(Previously: `CryptoMetricsSchemas.ts` stripped `excludedFlaggedLots` and always emitted numeric ROI; `RestCryptoAdapter` derived `costBasis = totalEquityFiat - pnlValue`.)
 
-#### Scenario: Correct DTO calculation
-- **WHEN** the backend returns valid payload
-- **THEN** totalRoiFiat and totalRoiPercent SHALL be correctly computed by Zod
+`CryptoMetricsSchemas.ts` SHALL retain `excludedFlaggedLots` and nullable `totalUnrealizedPnl`, `totalRoiFiat`, and `totalRoiPercent` without coercing `null` to `0`. `RestCryptoAdapter` SHALL NOT back-calculate cost basis by subtracting unrealized PnL from all-lots equity.
+
+#### Scenario: Frontend schema preserves excludedFlaggedLots and null ROI
+- **GIVEN** a KPI response with `excludedFlaggedLots: 2` and `null` unrealized PnL and ROI fields
+- **WHEN** `CryptoKpisSchema` parses it
+- **THEN** `excludedFlaggedLots = 2` and `null` fields MUST be preserved
 
 ### Requirement: A KPI Response Reflects Exactly One Currency
 
@@ -159,3 +178,11 @@ The `CryptoMetricsSchemas.ts` Zod transform SHALL compute `totalRoiFiat` as `tot
 - **THEN** each response's figures MUST be internally consistent in exactly one currency
 - **AND** neither response MUST contain a figure denominated in the other's currency
 
+### Requirement: KPI Card Excluded-Lots Caveat
+
+When `excludedFlaggedLots > 0`, `CryptoKpiCards.vue` SHALL display a compact `text-warning` caveat in Card 1's existing footer/sub-label showing the excluded lot count and render `—` for `null` ROI figures (zero layout redesigns, zero added resting `--brand` uses, zero emojis).
+
+#### Scenario: KPI card shows warning caveat for partial or untrusted portfolio
+- **GIVEN** `CryptoKpis` has `excludedFlaggedLots = 3` and `totalRoiFiat = null`
+- **WHEN** `CryptoKpiCards.vue` renders
+- **THEN** Card 1 MUST show `—` for withheld ROI and a `text-warning` caveat for 3 excluded lots with zero added `--brand` uses or emojis

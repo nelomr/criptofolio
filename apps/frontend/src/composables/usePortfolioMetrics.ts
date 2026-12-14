@@ -13,21 +13,24 @@ import type { PortfolioMetricsEntity } from '@/core/domain/models/PortfolioEntit
  * this file only maps to CSS classes and formatted strings.
  */
 export function usePortfolioMetrics(metrics: Ref<PortfolioMetricsEntity | null>) {
-  const pnlValue = computed(() => metrics.value?.totalUnrealizedPnlFiat ?? 0)
+  const pnlValue = computed<number | null>(() => metrics.value?.totalUnrealizedPnlFiat ?? null)
   const realizedPnlValue = computed(() => metrics.value?.totalRealizedPnlFiat ?? 0)
 
-  const roiPercentage = computed(() => metrics.value?.roiPercentage ?? 0)
+  const roiPercentage = computed<number | null>(() => metrics.value?.roiPercentage ?? null)
   const isBullish = computed(() => metrics.value?.isBullish ?? false)
   const realizedIsPositive = computed(() => metrics.value?.realizedIsPositive ?? false)
+  const excludedFlaggedLots = computed(() => metrics.value?.excludedFlaggedLots ?? 0)
 
-  /** Pre-formatted ROI string with sign, e.g. "+5.23%" */
+  /** Pre-formatted ROI string with sign, e.g. "+5.23%", or "—" when withheld. */
   const roiFormatted = computed(() => {
     const val = roiPercentage.value
+    if (val === null) return '—'
     const sign = val >= 0 ? '+' : ''
     return `${sign}${val.toFixed(2)}%`
   })
 
   const roiColorClass = computed(() => {
+    if (pnlValue.value === null) return 'text-muted-foreground'
     if (pnlValue.value > 0) return 'text-profit'
     if (pnlValue.value < 0) return 'text-loss'
     return 'text-muted-foreground'
@@ -41,5 +44,6 @@ export function usePortfolioMetrics(metrics: Ref<PortfolioMetricsEntity | null>)
     roiColorClass,
     isBullish,
     realizedIsPositive,
+    excludedFlaggedLots,
   }
 }

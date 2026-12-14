@@ -38,13 +38,17 @@ function holdingAt(index: number, symbol: string): PortfolioHoldingDto {
   // comparison operator this test file itself performs.
   const halves = (40 - index) * 275;
   const value = `${Math.floor(halves / 2)}.${halves % 2 === 0 ? '00' : '50'}`;
+  const amount = (index + 1).toString();
   return {
     id: `asset-${symbol.toLowerCase()}`,
     symbol,
-    amount: (index + 1).toString(),
+    amount,
+    trusted_amount: amount,
+    trusted_value_fiat: value,
     avg_price_fiat: '1.00',
     cost_basis_fiat: value,
     cost_basis: { kind: 'NATIVE', amount: value, currency: 'USD' },
+    basis_trust: { kind: 'TRUSTED' },
     live_price: '1.00',
     current_value_fiat: value,
     unrealized_pnl_fiat: '0.00',
@@ -59,6 +63,7 @@ export function buildFortyHoldingFixture(): PortfolioSummaryResponse {
   const metrics: PortfolioSummaryMetricsDto = {
     rates_incomplete: false,
     prices_incomplete: false,
+    excluded_flagged_lots: 0,
     total_equity_fiat: '10000.00',
     total_cost_basis_fiat: '9000.00',
     total_realized_pnl_fiat: '500.00',
@@ -77,18 +82,18 @@ export function buildFortyHoldingFixture(): PortfolioSummaryResponse {
  */
 export function buildFortyHoldingFixtureWithUnvalued(): PortfolioSummaryResponse {
   const base = buildFortyHoldingFixture();
-  const holdings = base.holdings.map((h, index) => {
+  const holdings: PortfolioHoldingDto[] = base.holdings.map((h, index) => {
     if (index === 34 || index === 35 || index === 36) {
-      const { current_value_fiat, unrealized_pnl_fiat, live_price, ...rest } = h;
+      const { current_value_fiat, trusted_value_fiat, unrealized_pnl_fiat, live_price, ...rest } = h;
       return rest;
     }
     if (index === 37 || index === 38 || index === 39) {
-      const { current_value_fiat, unrealized_pnl_fiat, ...rest } = h;
+      const { current_value_fiat, trusted_value_fiat, unrealized_pnl_fiat, ...rest } = h;
       return {
         ...rest,
         cost_basis: {
           kind: 'UNCONVERTIBLE' as const,
-          nativeAmount: h.cost_basis_fiat,
+          nativeAmount: h.cost_basis_fiat ?? '0.00',
           nativeCurrency: 'USD',
           requested: 'EUR' as const,
         },

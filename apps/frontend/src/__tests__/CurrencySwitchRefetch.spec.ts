@@ -36,6 +36,7 @@ function summaryIn(currency: 'USD' | 'EUR'): PortfolioSummaryEntity {
       realizedIsPositive: true,
       ratesIncomplete: false,
       pricesIncomplete: false,
+      excludedFlaggedLots: 0,
     },
     holdings: [
       {
@@ -59,6 +60,7 @@ function summaryIn(currency: 'USD' | 'EUR'): PortfolioSummaryEntity {
                 rate: '0.92',
                 rateDate: '2024-03-14',
               },
+        basisTrust: { kind: 'TRUSTED' },
       },
     ],
   }
@@ -124,7 +126,7 @@ describe('switching the display currency re-reads through Pinia Colada (task 9.3
 
     expect(getSummary).toHaveBeenCalledTimes(2)
     expect(summary.data.value?.metrics.currency).toBe('EUR')
-    expect(summary.data.value?.holdings[0].costBasis.kind).toBe('CONVERTED')
+    expect(summary.data.value?.holdings[0].costBasis?.kind).toBe('CONVERTED')
     expect(host.textContent).toBe('EUR')
     expect(reload).not.toHaveBeenCalled()
   })

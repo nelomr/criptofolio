@@ -13,6 +13,8 @@ defineProps<{
   subLabel?: string
   subValue?: string
   subValueClass?: string
+  warningNote?: string
+  warningTooltip?: string
 }>()
 </script>
 
@@ -50,9 +52,20 @@ defineProps<{
     </div>
 
     <!-- Footer Row -->
-    <div v-if="subLabel" class="flex justify-between items-center gap-2 pt-2.5 mt-1 border-t border-border/50">
-      <span class="text-[11px] font-mono font-medium tracking-[0.18em] uppercase text-muted">{{ subLabel }}</span>
-      <span class="text-[12px] font-mono font-semibold num" :class="subValueClass">{{ subValue }}</span>
+    <div v-if="subLabel || warningNote" class="flex flex-col gap-1.5 pt-2.5 mt-1 border-t border-border/50">
+      <div v-if="subLabel" class="flex justify-between items-center gap-2">
+        <span class="text-[11px] font-mono font-medium tracking-[0.18em] uppercase text-muted">{{ subLabel }}</span>
+        <span class="text-[12px] font-mono font-semibold tabular-nums num" :class="subValueClass">{{ subValue }}</span>
+      </div>
+      <div v-if="warningNote" class="flex justify-end">
+        <span
+          data-testid="kpi-excluded-lots-caveat"
+          class="inline-flex items-center px-1.5 py-0.5 rounded bg-warning-soft text-warning font-mono text-[10px] font-semibold tabular-nums"
+          :title="warningTooltip"
+        >
+          {{ warningNote }}
+        </span>
+      </div>
     </div>
   </Card>
 </template>

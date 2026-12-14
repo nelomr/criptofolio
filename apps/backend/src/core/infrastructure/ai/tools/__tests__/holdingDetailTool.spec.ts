@@ -43,9 +43,76 @@ describe('holding_detail tool', () => {
         symbol,
         amount: expect.any(String),
         costBasisFiat: expect.any(String),
+        basisTrust: { kind: 'TRUSTED' },
         currency: 'USD',
       });
     }
+  });
+
+  it('surfaces UNTRUSTED holding with live price as valued with null basis/PnL and strict basisTrust', () => {
+    const base = buildFortyHoldingFixture();
+    const response = {
+      ...base,
+      metrics: { ...base.metrics, excluded_flagged_lots: 1 },
+      holdings: base.holdings.map((h) =>
+        h.symbol === 'HBAR'
+          ? {
+              ...h,
+              trusted_amount: '0',
+              trusted_value_fiat: null,
+              avg_price_fiat: null,
+              cost_basis_fiat: null,
+              cost_basis: null,
+              unrealized_pnl_fiat: null,
+              basis_trust: { kind: 'UNTRUSTED' as const, excludedLotCount: 1, flags: ['MISSING_PRICE' as const] },
+            }
+          : h,
+      ),
+    };
+
+    const result = buildHoldingDetailToolResult(response, 'HBAR', CONFIG);
+    const payload = okPayload(result);
+
+    expect(payload.kind).toBe('valued');
+    if (payload.kind !== 'valued') throw new Error('expected valued');
+    expect(payload.holding.currentValueFiat).toBeTruthy();
+    expect(payload.holding.avgPriceFiat).toBeNull();
+    expect(payload.holding.costBasisFiat).toBeNull();
+    expect(payload.holding.unrealizedPnlFiat).toBeNull();
+    expect(payload.holding.basisTrust).toEqual({
+      kind: 'UNTRUSTED',
+      excludedLotCount: 1,
+      flags: ['MISSING_PRICE'],
+    });
+    expect(() => holdingDetailToolOutputSchema.parse(result)).not.toThrow();
+  });
+
+  it('surfaces PARTIAL holding with matched figures and basisTrust metadata', () => {
+    const base = buildFortyHoldingFixture();
+    const response = {
+      ...base,
+      metrics: { ...base.metrics, excluded_flagged_lots: 2 },
+      holdings: base.holdings.map((h) =>
+        h.symbol === 'BTC'
+          ? {
+              ...h,
+              basis_trust: { kind: 'PARTIAL' as const, excludedLotCount: 2, flags: ['MISSING_FX_RATE' as const] },
+            }
+          : h,
+      ),
+    };
+
+    const result = buildHoldingDetailToolResult(response, 'BTC', CONFIG);
+    const payload = okPayload(result);
+
+    expect(payload.kind).toBe('valued');
+    if (payload.kind !== 'valued') throw new Error('expected valued');
+    expect(payload.holding.basisTrust).toEqual({
+      kind: 'PARTIAL',
+      excludedLotCount: 2,
+      flags: ['MISSING_FX_RATE'],
+    });
+    expect(() => holdingDetailToolOutputSchema.parse(result)).not.toThrow();
   });
 
   it('reports a symbol that is not held as a successful not_held result', () => {

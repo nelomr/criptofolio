@@ -103,6 +103,7 @@ const emptySummary = {
   metrics: {
     rates_incomplete: false,
     prices_incomplete: false,
+    excluded_flagged_lots: 0,
     total_equity_fiat: '0.00',
     total_cost_basis_fiat: '0.00',
     total_realized_pnl_fiat: '0.00',

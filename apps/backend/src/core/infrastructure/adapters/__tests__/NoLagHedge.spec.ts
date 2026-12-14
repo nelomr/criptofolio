@@ -28,8 +28,30 @@ describe('DuckDbMetricsAdapter has no dual-source lag hedge', () => {
     expect(source).not.toMatch(/FROM ledger\.lot_history_events/);
   });
 
-  it('reads open lots and realized events directly from the materialized relations', () => {
-    expect(source).toMatch(/FROM v_calculated_tax_lots/);
+  it('contains no local hardcoded untrustworthy quality-flag SQL list', () => {
+    expect(source).not.toMatch(/UNTRUSTWORTHY_BASIS_FLAGS/);
+    expect(source).not.toMatch(/NEGATIVE_COST_BASIS/);
+    expect(source).not.toMatch(/MISSING_PRICE/);
+  });
+
+  it('reads open lots from v_open_tax_lots and realized events from materialized relations', () => {
+    expect(source).toMatch(/FROM v_open_tax_lots/);
     expect(source).toMatch(/FROM v_calculated_lot_history_events/);
+  });
+});
+
+describe('DuckDbPortfolioAnalyticsAdapter has no dual-source lag hedge', () => {
+  const source = fs.readFileSync(
+    path.join(import.meta.dirname, '../DuckDbPortfolioAnalyticsAdapter.ts'),
+    'utf-8',
+  );
+
+  it('contains no UNION ALL fallback against ledger.tax_lots', () => {
+    expect(source).not.toMatch(/FROM ledger\.tax_lots/);
+    expect(source).not.toMatch(/UNION ALL[\s\S]*ledger\.tax_lots/);
+  });
+
+  it('reads open lots exclusively from v_open_tax_lots', () => {
+    expect(source).toMatch(/FROM v_open_tax_lots/);
   });
 });

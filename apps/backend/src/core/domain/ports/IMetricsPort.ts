@@ -28,8 +28,8 @@ export interface MetricsKpis {
    */
   pricesIncomplete: boolean;
   totalEquity: string;
-  totalCostBasis: string;
-  totalUnrealizedPnl: string;
+  totalCostBasis: string | null;
+  totalUnrealizedPnl: string | null;
   totalRealizedPnl: string;
   allTimeHigh: string;
   maxDrawdownPct: string;
@@ -46,8 +46,8 @@ export interface MetricsKpis {
   averageR?: number;
   bestAsset?: AssetKpiSummary | null;
   worstAsset?: AssetKpiSummary | null;
-  totalRoiPercent?: number;
-  totalRoiFiat?: string;
+  totalRoiPercent?: number | null;
+  totalRoiFiat?: string | null;
   /**
    * Open lots whose cost basis carries a data-quality defect and is therefore absent from
    * `totalCostBasis`.
@@ -55,7 +55,7 @@ export interface MetricsKpis {
    * Reported rather than merely filtered: a basis silently dropped makes the headline figure look
    * complete when it is not, and every derived percentage — unrealised P&L, ROI — inherits that.
    */
-  excludedFlaggedLots?: number;
+  excludedFlaggedLots: number;
 }
 
 

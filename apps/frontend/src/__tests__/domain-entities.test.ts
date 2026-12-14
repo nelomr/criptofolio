@@ -102,6 +102,7 @@ describe('CryptoAssetEntity — domain shape', () => {
       pnlFiat: 1000,
       currency: 'USD',
       portfolioLocations: ['Ledger'],
+      basisTrust: { kind: 'TRUSTED' },
     }
     expect(entity.symbol).toBe('BTC')
     expect(entity.amount).toBe(0.5)
@@ -125,6 +126,7 @@ describe('PortfolioSummaryEntity — domain shape', () => {
         realizedIsPositive: true,
         ratesIncomplete: false,
         pricesIncomplete: false,
+        excludedFlaggedLots: 0,
       },
       holdings: [],
     }

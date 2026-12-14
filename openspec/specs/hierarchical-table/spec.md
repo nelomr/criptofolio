@@ -82,37 +82,60 @@ Level 2 answers *where the lot is now*; Level 3 answers *where it has been*. Bot
 - **AND** MUST NOT render an empty relocation section
 
 ### Requirement: Visual Cues for Tax Status
-The system SHALL display badges and tooltips to explain specific tax events (e.g., Tax-Loss Harvesting opportunities, non-taxable events). Data-quality flags received from the backend SHALL be surfaced on the affected rows with their severity, no tax-optimisation suggestion SHALL be shown for a lot whose cost basis is flagged as unreliable, and values that were manually assigned SHALL be visually distinguishable from market-sourced values.
+(Previously: Level 2 flagged-lot TLH suppression checked only `MISSING_PRICE` and `NEGATIVE_COST_BASIS`.)
+
+The system SHALL display badges and tooltips to explain specific tax events (e.g., Tax-Loss Harvesting opportunities, non-taxable events). Data-quality flags received from the backend SHALL be surfaced on the affected rows with their severity, no tax-optimisation suggestion SHALL be shown for a lot whose quality flag belongs to `UNTRUSTWORTHY_BASIS_FLAGS` (`NEGATIVE_COST_BASIS`, `MISSING_PRICE`, `MISSING_FX_RATE`, `CURRENCY_MISMATCH`), and values that were manually assigned SHALL be visually distinguishable from market-sourced values.
 
 #### Scenario: Identify non-taxable event
-- **WHEN** an event is marked as `is_taxable=false`
-- **THEN** the system displays a ShieldCheck icon and a tooltip explaining LIRPF Art. 33.1 rules.
+- **GIVEN** a Level 3 disposal event marked `is_taxable = false`
+- **WHEN** the row renders
+- **THEN** the system MUST display a `ShieldCheck` icon and a tooltip explaining LIRPF Art. 33.1 rules
 
-#### Scenario: Flagged lot suppresses the tax-loss suggestion
-
-- **WHEN** a lot carries `qualityFlag = 'MISSING_PRICE'` or `qualityFlag = 'NEGATIVE_COST_BASIS'`
+#### Scenario: Any untrustworthy-basis flag suppresses tax-loss suggestion
+- **GIVEN** a Level 2 lot carrying any flag in `UNTRUSTWORTHY_BASIS_FLAGS` (`NEGATIVE_COST_BASIS`, `MISSING_PRICE`, `MISSING_FX_RATE`, or `CURRENCY_MISMATCH`)
+- **WHEN** the lot row renders
 - **THEN** the tax-loss-harvesting indicator MUST NOT be rendered for that lot
 - **AND** a data-quality warning indicator MUST be rendered instead
 
 #### Scenario: Loss detection requires a trustworthy basis
-
-- **WHEN** a lot's `unitCost` is zero or negative
+- **GIVEN** a lot whose `unitCost` is zero or negative
+- **WHEN** the lot row evaluates profitability
 - **THEN** the component MUST NOT classify the lot as profitable or in-loss
 - **AND** MUST render the data-quality indicator
 
 #### Scenario: Pending row offers value assignment
-
-- **WHEN** a lot or event is pending manual valuation
-- **THEN** the row MUST expose an affordance to assign the value
+- **GIVEN** a lot or event pending manual valuation
+- **WHEN** the row renders
+- **THEN** it MUST expose an affordance to assign the value
 - **AND** the mutation MUST be submitted through a Pinia Colada `useMutation` composable
 
 #### Scenario: Manually assigned value is visually distinct
-
-- **WHEN** a displayed figure originated from a manual assignment
-- **THEN** it MUST carry an indicator distinguishing it from a market-sourced value
-- **AND** the indicator MUST expose the recorded note on hover
+- **GIVEN** a displayed figure originated from a manual assignment
+- **WHEN** the cell renders
+- **THEN** it MUST carry an indicator distinguishing it from a market-sourced value and expose the recorded note on hover
 
 #### Scenario: Severity drives the visual weight
+- **GIVEN** flags of different severities are present on the same asset
+- **WHEN** the indicator prominence is determined
+- **THEN** the highest severity MUST govern visual weight
 
-- **WHEN** flags of different severities are present on the same asset
-- **THEN** the highest severity MUST determine the indicator's prominence
+### Requirement: In-Place Cost-Basis Trust States On Level 1 Holding Cells
+
+Level 1 cells (`CostBasisCell.vue`, `avg_cost` column in `columns.ts`, and `PerformanceCell.vue`) SHALL render `HoldingBasisTrust` states in-place within the existing table layout using server-computed figures only (zero frontend currency conversion arithmetic, zero table redesigns, zero added resting `--brand` uses, and zero UI emojis).
+
+#### Scenario: Trusted holding renders standard cells with no trust warning
+- **GIVEN** a Level 1 holding with `basisTrust = { kind: 'TRUSTED' }`
+- **WHEN** the table row renders
+- **THEN** `CostBasisCell`, `avg_cost`, and `PerformanceCell` MUST display their figures without a basis-trust warning badge
+
+#### Scenario: Partial holding displays matched trusted-lot figures with warning badge
+- **GIVEN** a Level 1 holding with `basisTrust = { kind: 'PARTIAL', excludedLotCount: 2, flags: ['MISSING_PRICE'] }`
+- **WHEN** the table row renders
+- **THEN** `CostBasisCell`, `avg_cost`, and `PerformanceCell` MUST render the server-computed trusted-lot figures paired with a compact `text-warning` badge indicating 2 excluded lots
+- **AND** the current value cell MUST continue displaying full equity across all open lots
+
+#### Scenario: Untrusted holding withholds basis, average cost, and PnL
+- **GIVEN** a Level 1 holding with `basisTrust = { kind: 'UNTRUSTED', excludedLotCount: 1, flags: ['MISSING_FX_RATE'] }`
+- **WHEN** the table row renders
+- **THEN** `CostBasisCell`, `avg_cost`, and `PerformanceCell` MUST render `—` paired with a compact `text-warning` badge and MUST NOT render `0`, `0.00%`, or fabricated profit
+- **AND** the current value cell MUST still render full equity across all open lots

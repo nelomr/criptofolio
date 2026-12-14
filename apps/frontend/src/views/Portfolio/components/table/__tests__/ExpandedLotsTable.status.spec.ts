@@ -12,6 +12,7 @@ import type { ClassValue } from 'clsx'
 import ExpandedLotsTable from '../ExpandedLotsTable.vue'
 import { I18N_PORT_KEY } from '@/core/injectionKeys'
 import { Money } from '@criptofolio/core-domain'
+import { UNTRUSTWORTHY_BASIS_FLAGS } from '@criptofolio/shared-types'
 import type {
   LotRelocationEntity,
   TaxLotEntity,
@@ -159,6 +160,16 @@ describe('ExpandedLotsTable — a basis we could not resolve is not a profit or 
     expect(wrapper.find('[data-testid="lot-tax-loss-hint"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="lot-quality-flag"]').exists()).toBe(true)
   })
+
+  it.each(UNTRUSTWORTHY_BASIS_FLAGS)(
+    'suppresses the tax-loss suggestion and shows data-quality warning for untrustworthy flag %s even with positive unitCost',
+    (flag) => {
+      const wrapper = mountTable([lot({ qualityFlag: flag, unitCost: new Money('1.6724') })])
+
+      expect(wrapper.find('[data-testid="lot-tax-loss-hint"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="lot-quality-flag"]').exists()).toBe(true)
+    },
+  )
 
   it('renders the indicator rather than a judgement when the basis is zero and unflagged', () => {
     const wrapper = mountTable([lot({ unitCost: new Money('0'), totalCost: new Money('0') })])

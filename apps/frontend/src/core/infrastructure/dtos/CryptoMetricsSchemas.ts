@@ -20,15 +20,22 @@ export const AssetKpiSchema = z
     roiPercent: val.roiPct ?? val.roiPercent ?? val.roi_percent ?? 0,
   }));
 
+function firstDefined<T>(...values: Array<T | null | undefined>): T | null {
+  for (const value of values) {
+    if (value !== undefined) return value;
+  }
+  return null;
+}
+
 export const CryptoKpisSchema = z
   .object({
     // Phase 2B & analytical backend properties (camelCase & snake_case)
     totalEquity: numericField.optional(),
     total_equity_fiat: numericField.optional(),
-    totalCostBasis: numericField.optional(),
-    total_cost_basis_fiat: numericField.optional(),
-    totalUnrealizedPnl: numericField.optional(),
-    total_unrealized_pnl_fiat: numericField.optional(),
+    totalCostBasis: nullableNumericField.optional(),
+    total_cost_basis_fiat: nullableNumericField.optional(),
+    totalUnrealizedPnl: nullableNumericField.optional(),
+    total_unrealized_pnl_fiat: nullableNumericField.optional(),
     totalRealizedPnl: numericField.optional(),
     total_realized_pnl_fiat: numericField.optional(),
     allTimeHigh: numericField.optional(),
@@ -39,14 +46,16 @@ export const CryptoKpisSchema = z
     portfolio_dispersion: numericField.optional(),
     sharpeRatio: numericField.optional(),
     sharpe_ratio: numericField.optional(),
+    excludedFlaggedLots: z.number().int().nonnegative().optional(),
+    excluded_flagged_lots: z.number().int().nonnegative().optional(),
     currency: z.string().default('USD'),
 
     // Extended analytical & legacy properties
-    totalRoiPercent: numericField.optional(),
-    total_roi_percent: numericField.optional(),
-    totalRoiFiat: numericField.optional(),
-    total_roi_fiat: numericField.optional(),
-    invested_fiat: numericField.optional(),
+    totalRoiPercent: nullableNumericField.optional(),
+    total_roi_percent: nullableNumericField.optional(),
+    totalRoiFiat: nullableNumericField.optional(),
+    total_roi_fiat: nullableNumericField.optional(),
+    invested_fiat: nullableNumericField.optional(),
     delta24hFiat: numericField.optional(),
     delta_24h_fiat: numericField.optional(),
     maxDrawdownFiat: numericField.optional(),
@@ -80,16 +89,41 @@ export const CryptoKpisSchema = z
   )
   .transform((raw) => {
     const totalEquityFiat = raw.totalEquity ?? raw.total_equity_fiat ?? raw.invested_fiat ?? 0;
-    const totalCostBasisFiat = raw.totalCostBasis ?? raw.total_cost_basis_fiat ?? raw.invested_fiat ?? 0;
-    const totalUnrealizedPnlFiat = raw.totalUnrealizedPnl ?? raw.total_unrealized_pnl_fiat ?? 0;
+    const totalCostBasisFiat = firstDefined(
+      raw.totalCostBasis,
+      raw.total_cost_basis_fiat,
+      raw.invested_fiat,
+    );
+    const totalUnrealizedPnlFiat = firstDefined(
+      raw.totalUnrealizedPnl,
+      raw.total_unrealized_pnl_fiat,
+    );
     const totalRealizedPnlFiat = raw.totalRealizedPnl ?? raw.total_realized_pnl_fiat ?? 0;
     const allTimeHighFiat = raw.allTimeHigh ?? raw.all_time_high ?? totalEquityFiat;
     const maxDrawdownPercent = raw.maxDrawdownPct ?? raw.max_drawdown_percent ?? 0;
     const annualizedVolatilityPercent = raw.annualizedVolatility ?? raw.portfolio_dispersion ?? 0;
     const sharpeRatio = raw.sharpeRatio ?? raw.sharpe_ratio ?? 0;
+    const excludedFlaggedLots = raw.excludedFlaggedLots ?? raw.excluded_flagged_lots ?? 0;
 
-    const totalRoiFiat = raw.totalRoiFiat ?? raw.total_roi_fiat ?? (totalUnrealizedPnlFiat + totalRealizedPnlFiat);
-    const totalRoiPercent = raw.totalRoiPercent ?? raw.total_roi_percent ?? (totalCostBasisFiat > 0 ? (totalRoiFiat / totalCostBasisFiat) * 100 : 0);
+    const hasExplicitRoiFiat =
+      raw.totalRoiFiat !== undefined || raw.total_roi_fiat !== undefined;
+    const totalRoiFiat = hasExplicitRoiFiat
+      ? firstDefined(raw.totalRoiFiat, raw.total_roi_fiat)
+      : totalUnrealizedPnlFiat === null
+        ? null
+        : totalUnrealizedPnlFiat + totalRealizedPnlFiat;
+
+    const hasExplicitRoiPercent =
+      raw.totalRoiPercent !== undefined || raw.total_roi_percent !== undefined;
+    const totalRoiPercent = hasExplicitRoiPercent
+      ? firstDefined(raw.totalRoiPercent, raw.total_roi_percent)
+      : totalRoiFiat === null || totalCostBasisFiat === null
+        ? null
+        : totalCostBasisFiat > 0
+          ? (totalRoiFiat / totalCostBasisFiat) * 100
+          : excludedFlaggedLots > 0
+            ? null
+            : 0;
 
     const bestAsset = raw.bestAsset ?? raw.best_asset;
     const worstAsset = raw.worstAsset ?? raw.worst_asset;
@@ -103,6 +137,7 @@ export const CryptoKpisSchema = z
       maxDrawdownPercent,
       annualizedVolatilityPercent,
       sharpeRatio,
+      excludedFlaggedLots,
       currency: raw.currency,
       totalRoiPercent,
       totalRoiFiat,

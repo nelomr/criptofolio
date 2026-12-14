@@ -14,28 +14,16 @@ import { generateAssetColor } from '@criptofolio/shared-types';
 import { toPreciseAmount } from '../../domain/value-objects/PreciseAmount.js';
 
 /**
- * Lots whose cost basis is not trustworthy enough to aggregate.
+ * Open lots with their canonical cost-basis trustworthiness verdict from `v_open_tax_lots`.
  *
- * A negative basis inverts the sign of every gain derived from it; an unresolved one is stored as
- * `0` because the column is NOT NULL, which reads as "acquired for free". Either one silently
- * corrupts a portfolio total, so both are held out of the headline figure and counted instead.
- */
-const UNTRUSTWORTHY_BASIS_FLAGS = "('NEGATIVE_COST_BASIS', 'MISSING_PRICE')";
-
-/**
- * Open lots with their data-quality verdict, read directly from the materialized relation.
- *
- * `v_calculated_tax_lots` already unions in `v_external_tax_lots` at the definition (design
- * D5/section 6) — a ledger.tax_lots row whose transaction never produced a FIFO event is
- * folded in once per rebuild there, not duplicated here per query. The dual-source lag
- * hedge this constant used to carry (a defensive union with `ledger.tax_lots`, guarding
- * against the DuckDB chain lagging behind SQLite) is gone: the chain is materialized and
- * kept fresh before every read, so there is no lag left to hedge against (rule 8).
+ * `v_open_tax_lots` projects open (`OPEN`, `PARTIAL`) rows from `v_calculated_tax_lots` joined
+ * against `fifo_flag_severity.basis_trustworthy`, keeping the trust rule in one shared place
+ * without local hardcoded flag lists or per-query `ledger.tax_lots` unions.
  */
 const OPEN_LOTS_WITH_QUALITY = `
-    SELECT asset_id, remaining_qty, original_qty, unit_cost_fiat, total_cost_fiat, fiat_currency,
-           CAST(acquisition_timestamp AS DATE) AS acquired_on, status, quality_flag
-    FROM v_calculated_tax_lots
+    SELECT asset_id, symbol, remaining_qty, original_qty, unit_cost_fiat, total_cost_fiat, fiat_currency,
+           CAST(acquisition_timestamp AS DATE) AS acquired_on, status, quality_flag, is_basis_trustworthy
+    FROM v_open_tax_lots
 `;
 
 /**
@@ -95,8 +83,7 @@ const VALUATION_CONVERTED = `
 
 const TRUSTWORTHY_OPEN_LOTS = `
     SELECT * FROM (${OPEN_LOTS_WITH_QUALITY}) open_lots_src
-    WHERE status IN ('OPEN', 'PARTIAL')
-      AND COALESCE(quality_flag, '') NOT IN ${UNTRUSTWORTHY_BASIS_FLAGS}
+    WHERE is_basis_trustworthy = TRUE
 `;
 
 export class DuckDbMetricsAdapter implements IMetricsPort {
@@ -193,14 +180,75 @@ export class DuckDbMetricsAdapter implements IMetricsPort {
       [displayCurrency],
     );
 
-    const flaggedLotsRes = await this.db.queryOne<{
+    const lotCountsRes = await this.db.queryOne<{
+      trusted_lots: number;
       flagged_lots: number;
     }>(`
-      SELECT CAST(COUNT(*) AS INTEGER) AS flagged_lots
+      SELECT
+          CAST(COALESCE(SUM(CASE WHEN is_basis_trustworthy THEN 1 ELSE 0 END), 0) AS INTEGER) AS trusted_lots,
+          CAST(COALESCE(SUM(CASE WHEN NOT is_basis_trustworthy THEN 1 ELSE 0 END), 0) AS INTEGER) AS flagged_lots
       FROM (${OPEN_LOTS_WITH_QUALITY}) open_lots_src
-      WHERE status IN ('OPEN', 'PARTIAL')
-        AND COALESCE(quality_flag, '') IN ${UNTRUSTWORTHY_BASIS_FLAGS}
     `);
+
+    const trustedValuationRes = await this.db.queryOne<{
+      trusted_equity: string;
+    }>(
+      `
+      WITH convertible_trusted_lots AS (
+          SELECT t.*
+          FROM (${TRUSTWORTHY_OPEN_LOTS}) t
+          ASOF LEFT JOIN v_fx_daily fx
+            ON fx.pair = t.fiat_currency || '/' || $1
+           AND t.fiat_currency <> $1
+           AND fx.rate_date <= t.acquired_on
+          WHERE t.fiat_currency = $1 OR fx.rate IS NOT NULL
+      ),
+      trusted_holdings AS (
+          SELECT
+              COALESCE(ast.id, t.asset_id) AS asset_id,
+              SUM(CAST(t.remaining_qty AS DECIMAL(38,18))) AS trusted_qty
+          FROM convertible_trusted_lots t
+          LEFT JOIN ledger.assets ast ON t.asset_id = ast.id OR t.asset_id = ast.symbol
+          GROUP BY COALESCE(ast.id, t.asset_id)
+      ),
+      latest_val AS (
+          SELECT
+              v.asset_id,
+              v.date,
+              v.close_price,
+              v.fx_rate AS eur_fx_rate,
+              v.unpriced,
+              v.unconvertible AS eur_unconvertible,
+              dfx.rate AS display_fx_rate
+          FROM v_portfolio_daily_valuation v
+          ASOF LEFT JOIN v_fx_daily dfx
+            ON dfx.pair = 'EUR/' || $1
+           AND $1 <> 'EUR'
+           AND dfx.rate_date <= v.date
+          WHERE v.date = (SELECT MAX(date) FROM v_portfolio_daily_valuation)
+      )
+      SELECT
+          CAST(COALESCE(SUM(
+              CASE
+                  WHEN lv.unpriced
+                    OR lv.eur_unconvertible
+                    OR lv.eur_fx_rate IS NULL
+                    OR ($1 <> 'EUR' AND lv.display_fx_rate IS NULL)
+                  THEN NULL
+                  ELSE CAST(
+                      CAST(
+                          CAST(lv.close_price * lv.eur_fx_rate AS DECIMAL(38,18))
+                          * CAST(th.trusted_qty AS DECIMAL(22,8))
+                      AS DECIMAL(38,18))
+                      * COALESCE(lv.display_fx_rate, CAST(1 AS DECIMAL(18,12)))
+                  AS DECIMAL(38,18))
+              END
+          ), 0.0) AS VARCHAR) AS trusted_equity
+      FROM trusted_holdings th
+      JOIN latest_val lv ON lv.asset_id = th.asset_id
+    `,
+      [displayCurrency],
+    );
 
     const delta24hRes = await this.db.queryOne<{
       delta_24h: string;
@@ -390,16 +438,34 @@ export class DuckDbMetricsAdapter implements IMetricsPort {
       };
     }
 
+    const trustedLots = Number(lotCountsRes?.trusted_lots ?? 0);
+    const excludedFlaggedLots = Number(lotCountsRes?.flagged_lots ?? 0);
+    const allOpenLotsUntrusted = trustedLots === 0 && excludedFlaggedLots > 0;
+
     const totalEquityDec = new Decimal(valuation?.total_equity ?? '0.00');
-    const totalCostDec = new Decimal(costRes?.total_cost ?? '0.00');
-    const unrealizedDec = totalEquityDec.sub(totalCostDec);
     const spotRealizedDec = new Decimal(spotPnlRes?.spot_pnl ?? '0');
     const futuresRealizedDec = new Decimal(futuresPnlRes?.futures_pnl ?? '0');
     const totalRealizedPnlDec = spotRealizedDec.add(futuresRealizedDec);
-    const totalRoiFiatDec = unrealizedDec.add(totalRealizedPnlDec);
-    const totalRoiPercentNum = totalCostDec.gt(0)
-      ? totalRoiFiatDec.div(totalCostDec).mul(100).toNumber()
-      : 0;
+
+    let totalCostBasis: string | null = null;
+    let totalUnrealizedPnl: string | null = null;
+    let totalRoiFiat: string | null = null;
+    let totalRoiPercent: number | null = null;
+
+    if (!allOpenLotsUntrusted) {
+      const totalCostDec = new Decimal(costRes?.total_cost ?? '0.00');
+      const trustedEquityDec = new Decimal(trustedValuationRes?.trusted_equity ?? '0.00');
+      const unrealizedDec = trustedEquityDec.sub(totalCostDec);
+      const totalRoiFiatDec = unrealizedDec.add(totalRealizedPnlDec);
+      const totalRoiPercentDec = totalCostDec.gt(0)
+        ? totalRoiFiatDec.div(totalCostDec).mul(100)
+        : new Decimal(0);
+
+      totalCostBasis = totalCostDec.toFixed(2);
+      totalUnrealizedPnl = unrealizedDec.toFixed(2);
+      totalRoiFiat = totalRoiFiatDec.toFixed(2);
+      totalRoiPercent = Number(totalRoiPercentDec.toFixed(2));
+    }
 
     const athDec = new Decimal(athDrawdown?.ath ?? '0.00');
     const maxDdDec = new Decimal(athDrawdown?.max_dd ?? '0.00');
@@ -413,8 +479,8 @@ export class DuckDbMetricsAdapter implements IMetricsPort {
       ratesIncomplete: incompleteRes?.rates_incomplete === true,
       pricesIncomplete: incompleteRes?.prices_incomplete === true,
       totalEquity: totalEquityDec.toFixed(2),
-      totalCostBasis: totalCostDec.toFixed(2),
-      totalUnrealizedPnl: unrealizedDec.toFixed(2),
+      totalCostBasis,
+      totalUnrealizedPnl,
       totalRealizedPnl: totalRealizedPnlDec.toFixed(2),
       allTimeHigh: athDec.toFixed(2),
       maxDrawdownPct: maxDdDec.toFixed(4),
@@ -431,9 +497,9 @@ export class DuckDbMetricsAdapter implements IMetricsPort {
       averageR: Number(new Decimal(winRateRes?.average_r ?? 0).toFixed(2)),
       bestAsset,
       worstAsset,
-      totalRoiPercent: Number(new Decimal(totalRoiPercentNum).toFixed(2)),
-      totalRoiFiat: totalRoiFiatDec.toFixed(2),
-      excludedFlaggedLots: Number(flaggedLotsRes?.flagged_lots ?? 0),
+      totalRoiPercent,
+      totalRoiFiat,
+      excludedFlaggedLots,
     };
   }
 

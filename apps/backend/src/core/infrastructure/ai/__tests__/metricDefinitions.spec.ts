@@ -30,4 +30,16 @@ describe('METRIC_DEFINITIONS', () => {
     }
     expectTypeOf(METRIC_DEFINITIONS.hhi.producedBy).toEqualTypeOf<AdvisorToolName>();
   });
+
+  it('explains matched trustworthy open lots and excluded flagged lots for cost_basis and unrealized_pnl in both locales', () => {
+    expect(METRIC_DEFINITIONS.cost_basis.en).toMatch(/trustworthy/i);
+    expect(METRIC_DEFINITIONS.cost_basis.en).toMatch(/flagged/i);
+    expect(METRIC_DEFINITIONS.cost_basis.es).toMatch(/fiable/i);
+    expect(METRIC_DEFINITIONS.cost_basis.es).toMatch(/excluy|excluido/i);
+
+    expect(METRIC_DEFINITIONS.unrealized_pnl.en).toMatch(/trustworthy/i);
+    expect(METRIC_DEFINITIONS.unrealized_pnl.en).toMatch(/matched/i);
+    expect(METRIC_DEFINITIONS.unrealized_pnl.es).toMatch(/fiable/i);
+    expect(METRIC_DEFINITIONS.unrealized_pnl.es).toMatch(/emparejado/i);
+  });
 });

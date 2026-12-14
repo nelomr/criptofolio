@@ -1,6 +1,7 @@
 import {
   AssetAllocationItemSchema,
   AssetAllocationResponseSchema,
+  CryptoKpisSchema,
   DrawdownPointSchema,
   PerformancePointSchema,
   PerformanceHistoryResponseSchema,
@@ -176,6 +177,68 @@ describe('CryptoMetricsSchemas', () => {
 
       expect(metrics.returnFiat).toBe(50)
       expect(metrics.returnPercent).toBe(0)
+    })
+  })
+
+  describe('CryptoKpisSchema — cost-basis trust & nullable ROI', () => {
+    it('preserves excludedFlaggedLots and null unrealized PnL / cost basis / ROI without coercing to 0', () => {
+      const parsed = CryptoKpisSchema.parse({
+        totalEquity: '250.00',
+        totalCostBasis: null,
+        totalUnrealizedPnl: null,
+        totalRealizedPnl: '0.00',
+        totalRoiFiat: null,
+        totalRoiPercent: null,
+        excludedFlaggedLots: 2,
+        currency: 'EUR',
+      })
+
+      expect(parsed.totalEquityFiat).toBe(250)
+      expect(parsed.totalCostBasisFiat).toBeNull()
+      expect(parsed.totalUnrealizedPnlFiat).toBeNull()
+      expect(parsed.totalRoiFiat).toBeNull()
+      expect(parsed.totalRoiPercent).toBeNull()
+      expect(parsed.investedFiat).toBeNull()
+      expect(parsed.excludedFlaggedLots).toBe(2)
+    })
+
+    it('preserves excludedFlaggedLots alongside matched trusted-lot figures on a partial portfolio', () => {
+      const parsed = CryptoKpisSchema.parse({
+        totalEquity: '120000.00',
+        totalCostBasis: '50000.00',
+        totalUnrealizedPnl: '10000.00',
+        totalRealizedPnl: '2000.00',
+        totalRoiFiat: '12000.00',
+        totalRoiPercent: 24,
+        excludedFlaggedLots: 1,
+        currency: 'USD',
+      })
+
+      expect(parsed.totalEquityFiat).toBe(120000)
+      expect(parsed.totalCostBasisFiat).toBe(50000)
+      expect(parsed.totalUnrealizedPnlFiat).toBe(10000)
+      expect(parsed.totalRoiFiat).toBe(12000)
+      expect(parsed.totalRoiPercent).toBe(24)
+      expect(parsed.excludedFlaggedLots).toBe(1)
+    })
+
+    it('also accepts snake_case excluded_flagged_lots and nullable snake_case KPI fields', () => {
+      const parsed = CryptoKpisSchema.parse({
+        total_equity_fiat: 500,
+        total_cost_basis_fiat: null,
+        total_unrealized_pnl_fiat: null,
+        total_realized_pnl_fiat: 0,
+        total_roi_fiat: null,
+        total_roi_percent: null,
+        excluded_flagged_lots: 3,
+        currency: 'EUR',
+      })
+
+      expect(parsed.totalCostBasisFiat).toBeNull()
+      expect(parsed.totalUnrealizedPnlFiat).toBeNull()
+      expect(parsed.totalRoiFiat).toBeNull()
+      expect(parsed.totalRoiPercent).toBeNull()
+      expect(parsed.excludedFlaggedLots).toBe(3)
     })
   })
 })

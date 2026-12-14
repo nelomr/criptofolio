@@ -1,4 +1,10 @@
-import { isConvertible, isStablecoinSymbol, type ConvertedAmount } from "@criptofolio/shared-types";
+import {
+  isConvertible,
+  isStablecoinSymbol,
+  type ConvertedAmount,
+  type HoldingBasisTrust,
+  type UntrustworthyBasisFlag,
+} from "@criptofolio/shared-types";
 import { Money } from "../../value-objects/Money";
 import { rankHoldingsByValue } from "./holdingRanking";
 
@@ -6,9 +12,11 @@ import { rankHoldingsByValue } from "./holdingRanking";
 export interface ScenarioHolding {
   symbol: string;
   quantity: string;
+  trustedQuantity?: string;
   currentValue?: string;
-  costBasisFiat: string;
-  costBasis: ConvertedAmount;
+  costBasisFiat: string | null;
+  costBasis: ConvertedAmount | null;
+  basisTrust?: HoldingBasisTrust;
 }
 
 const ZERO = new Money("0");
@@ -61,21 +69,45 @@ export function positionValueAt(
 }
 
 export type BreakevenOutcome =
-  | { kind: "computed"; symbol: string; avgUnitCost: string }
+  | { kind: "computed"; symbol: string; avgUnitCost: string; basisTrust: HoldingBasisTrust }
   | { kind: "not_held"; symbol: string }
   | { kind: "unconvertible_cost_basis"; symbol: string }
+  | {
+      kind: "untrusted_cost_basis";
+      symbol: string;
+      excludedLotCount: number;
+      flags: UntrustworthyBasisFlag[];
+    }
   | { kind: "zero_quantity"; symbol: string };
 
-/** Average unit cost: the cost basis the ledger holds divided by the quantity it holds. */
+/** Average unit cost over trustworthy open lots: trustworthy cost basis divided by trustworthy quantity. */
 export function breakevenPrice(holdings: readonly ScenarioHolding[], symbol: string): BreakevenOutcome {
   const holding = holdings.find((candidate) => candidate.symbol === symbol);
   if (holding === undefined) return { kind: "not_held", symbol };
-  if (!isConvertible(holding.costBasis)) return { kind: "unconvertible_cost_basis", symbol };
 
-  const quantity = new Money(holding.quantity);
+  const basisTrust: HoldingBasisTrust = holding.basisTrust ?? { kind: "TRUSTED" };
+  if (basisTrust.kind === "UNTRUSTED") {
+    return {
+      kind: "untrusted_cost_basis",
+      symbol,
+      excludedLotCount: basisTrust.excludedLotCount,
+      flags: basisTrust.flags,
+    };
+  }
+
+  if (holding.costBasis === null || !isConvertible(holding.costBasis) || holding.costBasisFiat === null) {
+    return { kind: "unconvertible_cost_basis", symbol };
+  }
+
+  const quantity = new Money(holding.trustedQuantity ?? holding.quantity);
   if (quantity.isZero()) return { kind: "zero_quantity", symbol };
 
-  return { kind: "computed", symbol, avgUnitCost: new Money(holding.costBasisFiat).div(quantity).toFixed() };
+  return {
+    kind: "computed",
+    symbol,
+    avgUnitCost: new Money(holding.costBasisFiat).div(quantity).toFixed(),
+    basisTrust,
+  };
 }
 
 export type ShockInput =
