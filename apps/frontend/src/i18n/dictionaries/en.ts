@@ -454,6 +454,17 @@ export const en: I18nDictionary = {
   "tax.integrity.pending_review": "rows awaiting your input. Reports remain available meanwhile.",
   "tax.integrity.needs_recalculation":
     "Derived figures are pending recalculation and may be out of date.",
+  "tax.integrity.backfill_pending_badge": "Backfill scheduled",
+  "tax.integrity.backfill_pending_desc":
+    "Historical price backfill retries automatically. No manual action needed.",
+  "tax.integrity.backfill_failed_badge": "Backfill failed",
+  "tax.integrity.backfill_failed_desc":
+    "Automatic price lookup could not resolve a market quote. Declare a manual value to include this operation.",
+  "tax.integrity.backfill_resolved_badge": "Backfill resolved",
+  "tax.integrity.backfill_resolved_desc":
+    "Historical price retrieved. Recalculate to clear this warning.",
+  "tax.integrity.backfill_attempts_label": "Attempts",
+  "tax.integrity.backfill_last_attempt_label": "Last attempt",
 
   // Pending values review
   "tax.pending.title": "Pending your input",

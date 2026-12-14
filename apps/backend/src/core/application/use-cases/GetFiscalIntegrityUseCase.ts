@@ -4,11 +4,16 @@ import {
   FLAG_SEVERITY,
   type FifoQualityFlag,
   type FlagSeverity,
+  type PriceBackfillStatus,
 } from '@criptofolio/shared-types';
 import type {
   FifoDataQualityRow,
   ITaxCalculatorPort,
 } from '../../domain/ports/ITaxCalculatorPort.js';
+import type {
+  IPriceBackfillStatusPort,
+  PriceBackfillAttemptRecord,
+} from '../../domain/ports/IPriceBackfillStatusPort.js';
 import type { IUserSettingsPort } from '../../domain/ports/IUserSettingsPort.js';
 import type { FifoChainFreshnessService } from '../services/FifoChainFreshnessService.js';
 
@@ -16,13 +21,17 @@ export interface GetFiscalIntegrityRequest {
   accountId?: string;
 }
 
+export type FiscalIntegrityRow = FifoDataQualityRow & {
+  backfill_status?: PriceBackfillStatus;
+};
+
 export interface FiscalIntegrityGroup {
   quality_flag: FifoQualityFlag;
   severity: FlagSeverity;
   count: number;
   /** Rows the user can resolve by declaring a value or a destination. */
   pendingReview: number;
-  rows: FifoDataQualityRow[];
+  rows: FiscalIntegrityRow[];
 }
 
 export interface FiscalIntegrityReport {
@@ -53,36 +62,106 @@ export class GetFiscalIntegrityUseCase {
   private readonly taxCalculatorPort: ITaxCalculatorPort;
   private readonly userSettingsPort: IUserSettingsPort;
   private readonly freshnessService: FifoChainFreshnessService;
+  private readonly priceBackfillStatusPort?: IPriceBackfillStatusPort;
 
   constructor(
     taxCalculatorPort: ITaxCalculatorPort,
     userSettingsPort: IUserSettingsPort,
     freshnessService: FifoChainFreshnessService,
+    priceBackfillStatusPort?: IPriceBackfillStatusPort,
   ) {
     this.taxCalculatorPort = taxCalculatorPort;
     this.userSettingsPort = userSettingsPort;
     this.freshnessService = freshnessService;
+    this.priceBackfillStatusPort = priceBackfillStatusPort;
   }
 
   public async execute(request: GetFiscalIntegrityRequest): Promise<FiscalIntegrityReport> {
     await this.freshnessService.ensureFresh();
 
-    const [rows, pendingFlag] = await Promise.all([
+    const [rows, pendingFlag, backfillAttempts] = await Promise.all([
       this.taxCalculatorPort.getDataQuality(request.accountId),
       this.userSettingsPort.getSetting(NEEDS_RECALCULATION),
+      this.priceBackfillStatusPort ? this.priceBackfillStatusPort.getAll() : Promise.resolve([]),
     ]);
 
+    const lookup = buildBackfillAttemptLookup(backfillAttempts);
+
     return {
-      ...groupDefects(rows),
+      ...groupDefects(rows, lookup),
       needsRecalculation: pendingFlag === 'true',
     };
   }
 }
 
-function groupDefects(rows: readonly FifoDataQualityRow[]): Omit<
-  FiscalIntegrityReport,
-  'needsRecalculation'
-> {
+interface BackfillAttemptLookup {
+  readonly byAssetId: ReadonlyMap<string, PriceBackfillAttemptRecord>;
+  readonly bySymbolUpper: ReadonlyMap<string, PriceBackfillAttemptRecord>;
+}
+
+function buildBackfillAttemptLookup(
+  attempts: readonly PriceBackfillAttemptRecord[],
+): BackfillAttemptLookup {
+  const byAssetId = new Map<string, PriceBackfillAttemptRecord>();
+  const bySymbolUpper = new Map<string, PriceBackfillAttemptRecord>();
+
+  for (const attempt of attempts) {
+    byAssetId.set(attempt.assetId, attempt);
+    bySymbolUpper.set(attempt.symbol.toUpperCase(), attempt);
+  }
+
+  return { byAssetId, bySymbolUpper };
+}
+
+function resolveBackfillStatus(
+  assetIdOrSymbol: string | null,
+  lookup: BackfillAttemptLookup,
+): PriceBackfillStatus {
+  if (!assetIdOrSymbol) {
+    return { kind: 'pending' };
+  }
+
+  const record =
+    lookup.byAssetId.get(assetIdOrSymbol) ??
+    lookup.bySymbolUpper.get(assetIdOrSymbol.toUpperCase());
+
+  if (!record) {
+    return { kind: 'pending' };
+  }
+
+  if (record.outcome === 'failed') {
+    return {
+      kind: 'failed',
+      attempts: Math.max(1, record.attempts),
+      lastAttemptAt: record.lastAttemptAt,
+      lastErrorClass: record.lastErrorClass,
+    };
+  }
+
+  return {
+    kind: 'resolved',
+    lastAttemptAt: record.lastAttemptAt,
+  };
+}
+
+function enrichRow(
+  row: FifoDataQualityRow,
+  lookup: BackfillAttemptLookup,
+): FiscalIntegrityRow {
+  if (row.quality_flag !== 'MISSING_PRICE') {
+    return row;
+  }
+
+  return {
+    ...row,
+    backfill_status: resolveBackfillStatus(row.asset_id, lookup),
+  };
+}
+
+function groupDefects(
+  rows: readonly FifoDataQualityRow[],
+  lookup: BackfillAttemptLookup,
+): Omit<FiscalIntegrityReport, 'needsRecalculation'> {
   const groups = new Map<FifoQualityFlag, FiscalIntegrityGroup>();
 
   for (const row of rows) {
@@ -102,7 +181,7 @@ function groupDefects(rows: readonly FifoDataQualityRow[]): Omit<
 
     group.count += 1;
     if (row.pending_review) group.pendingReview += 1;
-    group.rows.push(row);
+    group.rows.push(enrichRow(row, lookup));
   }
 
   const ordered = [...groups.values()].sort(

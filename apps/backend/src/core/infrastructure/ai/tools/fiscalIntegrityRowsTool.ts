@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { createTool } from '@mastra/core/tools';
-import { FIFO_QUALITY_FLAGS, FLAG_SEVERITIES } from '@criptofolio/shared-types';
+import {
+  FIFO_QUALITY_FLAGS,
+  FLAG_SEVERITIES,
+  priceBackfillStatusSchema,
+} from '@criptofolio/shared-types';
 import type {
   FiscalIntegrityReport,
   GetFiscalIntegrityUseCase,
@@ -17,6 +21,7 @@ const dataQualityRowSchema = z
     occurred_at: z.string().nullable(),
     detail_key: z.string(),
     pending_review: z.boolean(),
+    backfill_status: priceBackfillStatusSchema.optional(),
   })
   .strict();
 

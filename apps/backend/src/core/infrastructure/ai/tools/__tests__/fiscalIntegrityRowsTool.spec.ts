@@ -47,6 +47,75 @@ describe('fiscal_integrity_rows tool', () => {
     ).not.toThrow();
   });
 
+  describe('backfill_status on MISSING_PRICE rows (.strict() row schema)', () => {
+    const BASE_ROW = {
+      quality_flag: 'MISSING_PRICE' as const,
+      severity: 'medium' as const,
+      asset_id: 'HBAR',
+      account_id: 'acc-1',
+      tx_id: 'tx-1',
+      occurred_at: '2025-01-01',
+      detail_key: 'fifo_quality.missing_price',
+      pending_review: true,
+    };
+
+    const wrap = (row: Record<string, unknown>) => ({
+      kind: 'ok' as const,
+      payload: { rows: [row], page: 0, pageSize: 25, totalPages: 1, totalCount: 1 },
+    });
+
+    it.each([
+      ['pending', { kind: 'pending' }],
+      [
+        'failed',
+        { kind: 'failed', attempts: 3, lastAttemptAt: '2025-01-02T00:00:00.000Z', lastErrorClass: 'PAIR_UNSUPPORTED' },
+      ],
+      ['resolved', { kind: 'resolved', lastAttemptAt: '2025-01-02T00:00:00.000Z' }],
+    ])('accepts and preserves a valid %s backfill_status', (_label, status) => {
+      const parsed = fiscalIntegrityRowsToolOutputSchema.parse(wrap({ ...BASE_ROW, backfill_status: status }));
+
+      if (parsed.kind !== 'ok') throw new Error('expected ok');
+      expect(parsed.payload.rows[0]?.backfill_status).toEqual(status);
+    });
+
+    it('still accepts a row without backfill_status', () => {
+      expect(() => fiscalIntegrityRowsToolOutputSchema.parse(wrap(BASE_ROW))).not.toThrow();
+    });
+
+    it('passes an enriched row through buildFiscalIntegrityRowsToolResult and validates the output', () => {
+      const report = buildFiscalIntegrityFixture();
+      const group = report.groups.find((g) => g.quality_flag === 'MISSING_PRICE')!;
+      group.rows[0] = { ...group.rows[0]!, backfill_status: { kind: 'pending' } };
+
+      const result = buildFiscalIntegrityRowsToolResult(report, 'MISSING_PRICE', 0, CONFIG);
+
+      if (result.kind !== 'ok') throw new Error('expected ok');
+      expect(result.payload.rows[0]?.backfill_status).toEqual({ kind: 'pending' });
+      expect(() => fiscalIntegrityRowsToolOutputSchema.parse(result)).not.toThrow();
+    });
+
+    it.each([
+      ['an unknown kind', { kind: 'unknown' }],
+      ['a failed status missing attempts', { kind: 'failed', lastAttemptAt: 'x', lastErrorClass: 'RATE_LIMITED' }],
+      ['a failed status with zero attempts', { kind: 'failed', attempts: 0, lastAttemptAt: 'x', lastErrorClass: 'RATE_LIMITED' }],
+      ['a failed status with an unknown error class', { kind: 'failed', attempts: 1, lastAttemptAt: 'x', lastErrorClass: 'BOOM' }],
+      ['a resolved status missing lastAttemptAt', { kind: 'resolved' }],
+      ['a non-object status', 'pending'],
+    ])('rejects %s', (_label, status) => {
+      expect(() =>
+        fiscalIntegrityRowsToolOutputSchema.parse(wrap({ ...BASE_ROW, backfill_status: status })),
+      ).toThrow();
+    });
+
+    it('rejects an unexpected extra key on the row', () => {
+      expect(() =>
+        fiscalIntegrityRowsToolOutputSchema.parse(
+          wrap({ ...BASE_ROW, backfill_status: { kind: 'pending' }, extra_key: 'nope' }),
+        ),
+      ).toThrow();
+    });
+  });
+
   describe('page size follows the execution profile the run resolved', () => {
     const local = [{ providerId: 'ollama' as const, modelId: 'llama', contextWindow: 8192 }];
     const metered = [{ providerId: 'openai' as const, modelId: 'gpt', apiKey: 'sk-x' }];

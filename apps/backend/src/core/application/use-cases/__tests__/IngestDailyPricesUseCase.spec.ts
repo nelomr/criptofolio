@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mocked } from 'vitest';
 import {
   IngestDailyPricesUseCase,
+  classifyPriceBackfillError,
   computeIngestionJobs,
   addDays,
   todayUTC,
@@ -10,6 +11,8 @@ import {
 import type { ILedgerPort } from '../../../domain/ports/ILedgerPort.js';
 import type { IPriceIngestionPort } from '../../../domain/ports/IPriceIngestionPort.js';
 import type { IHistoricalMarketDataPort } from '../../../domain/ports/IHistoricalMarketDataPort.js';
+import type { IPriceBackfillStatusPort } from '../../../domain/ports/IPriceBackfillStatusPort.js';
+import type { IUserSettingsPort } from '../../../domain/ports/IUserSettingsPort.js';
 
 // ---------------------------------------------------------------------------
 // Pure helpers — no mocks needed
@@ -240,5 +243,183 @@ describe('[Strict TDD] IngestDailyPricesUseCase.execute()', () => {
     expect(btcResult?.errors).toHaveLength(1);
     expect(btcResult?.errors[0]).toContain('API error for BTC');
     expect(ethResult?.errors).toHaveLength(0);
+  });
+});
+
+function makeMockBackfillStatusPort(): Mocked<IPriceBackfillStatusPort> {
+  return {
+    recordFailure: vi.fn().mockResolvedValue(undefined),
+    recordResolved: vi.fn().mockResolvedValue(undefined),
+    getAll: vi.fn().mockResolvedValue([]),
+  };
+}
+
+function makeMockUserSettingsPort(): Mocked<IUserSettingsPort> {
+  return {
+    getSetting: vi.fn().mockResolvedValue(null),
+    setSetting: vi.fn().mockResolvedValue(undefined),
+  };
+}
+
+describe('[Strict TDD] classifyPriceBackfillError()', () => {
+  it.each([
+    ['HTTP 429 retry exhaustion', new Error('[KrakenAdapter] Rate limited (429) on attempt 5'), 'RATE_LIMITED'],
+    ['Too Many Requests message', new Error('Too Many Requests'), 'RATE_LIMITED'],
+    ['Kraken unknown asset pair', new Error('[KrakenAdapter] Kraken API error for HBARUSD: EQuery:Unknown asset pair'), 'PAIR_UNSUPPORTED'],
+    ['Unsupported asset symbol', new Error('Unsupported asset symbol: PEPE2'), 'PAIR_UNSUPPORTED'],
+    ['Node fetch failure', new TypeError('fetch failed'), 'NETWORK_ERROR'],
+    ['ECONNREFUSED socket error', new Error('connect ECONNREFUSED 127.0.0.1:443'), 'NETWORK_ERROR'],
+    ['Request timeout', new Error('Request timed out after 10000ms'), 'NETWORK_ERROR'],
+    ['Unexpected storage/API error', new Error('Parquet write failed: disk full'), 'UNKNOWN_ERROR'],
+  ] as const)('classifies %s as %s', (_label, error, expected) => {
+    expect(classifyPriceBackfillError(error)).toBe(expected);
+  });
+});
+
+describe('[Strict TDD] IngestDailyPricesUseCase — backfill observability & freshness', () => {
+  let ledger: Mocked<ILedgerPort>;
+  let priceIngestion: Mocked<IPriceIngestionPort>;
+  let historicalData: Mocked<IHistoricalMarketDataPort>;
+  let backfillStatus: Mocked<IPriceBackfillStatusPort>;
+  let userSettings: Mocked<IUserSettingsPort>;
+  let useCase: IngestDailyPricesUseCase;
+
+  beforeEach(() => {
+    ledger = makeMockLedger();
+    priceIngestion = makeMockPriceIngestion();
+    historicalData = makeMockHistoricalData();
+    backfillStatus = makeMockBackfillStatusPort();
+    userSettings = makeMockUserSettingsPort();
+    useCase = new IngestDailyPricesUseCase(
+      ledger,
+      priceIngestion,
+      historicalData,
+      backfillStatus,
+      userSettings,
+    );
+  });
+
+  it.each([
+    ['RATE_LIMITED', new Error('[KrakenAdapter] Rate limited (429) on attempt 5')],
+    ['PAIR_UNSUPPORTED', new Error('[KrakenAdapter] Kraken API error for HBARUSD: EQuery:Unknown asset pair')],
+    ['NETWORK_ERROR', new TypeError('fetch failed')],
+    ['UNKNOWN_ERROR', new Error('Unexpected provider payload error')],
+  ] as const)('records %s failure when provider fetch fails', async (expectedClass, thrownError) => {
+    const today = todayUTC();
+    ledger.getTrackedAssets.mockResolvedValue([{ assetId: 'uuid-hbar', symbol: 'HBAR' }]);
+    priceIngestion.getLastIngestedDate.mockResolvedValue(null);
+    historicalData.getHistoricalOHLCV.mockRejectedValueOnce(thrownError);
+
+    const results = await useCase.execute();
+
+    expect(results[0]?.errors).toHaveLength(1);
+    expect(backfillStatus.recordFailure).toHaveBeenCalledWith({
+      assetId: 'uuid-hbar',
+      symbol: 'HBAR',
+      rangeFrom: '2020-01-01',
+      rangeTo: today,
+      errorClass: expectedClass,
+    });
+    expect(backfillStatus.recordResolved).not.toHaveBeenCalled();
+    expect(userSettings.setSetting).not.toHaveBeenCalled();
+  });
+
+  it('records UNKNOWN_ERROR failure and skips needs_recalculation when Parquet persistence throws', async () => {
+    const today = todayUTC();
+    ledger.getTrackedAssets.mockResolvedValue([{ assetId: 'uuid-btc', symbol: 'BTC' }]);
+    priceIngestion.getLastIngestedDate.mockResolvedValue('2024-01-01');
+    historicalData.getHistoricalOHLCV.mockResolvedValueOnce([
+      {
+        date: '2024-01-02',
+        assetId: '',
+        symbol: 'BTC',
+        open: 42000,
+        high: 43000,
+        low: 41000,
+        close: 42500,
+        volume: 100,
+        currency: 'USD',
+      },
+    ]);
+    priceIngestion.writePricesToParquet.mockRejectedValueOnce(new Error('DuckDB lock conflict'));
+
+    await useCase.execute();
+
+    expect(backfillStatus.recordFailure).toHaveBeenCalledWith({
+      assetId: 'uuid-btc',
+      symbol: 'BTC',
+      rangeFrom: '2024-01-02',
+      rangeTo: today,
+      errorClass: 'UNKNOWN_ERROR',
+    });
+    expect(backfillStatus.recordResolved).not.toHaveBeenCalled();
+    expect(userSettings.setSetting).not.toHaveBeenCalled();
+  });
+
+  it('does NOT record a failure when provider returns 0 candles and fromDate === todayUTC (already up to date)', async () => {
+    const today = todayUTC();
+    const yesterday = addDays(today, -1);
+    ledger.getTrackedAssets.mockResolvedValue([{ assetId: 'uuid-btc', symbol: 'BTC' }]);
+    priceIngestion.getLastIngestedDate.mockResolvedValue(yesterday); // fromDate === today
+    historicalData.getHistoricalOHLCV.mockResolvedValueOnce([]);
+
+    const results = await useCase.execute();
+
+    expect(results).toEqual([{ asset: 'BTC', datesFetched: 0, errors: [] }]);
+    expect(backfillStatus.recordFailure).not.toHaveBeenCalled();
+    expect(backfillStatus.recordResolved).not.toHaveBeenCalled();
+    expect(userSettings.setSetting).not.toHaveBeenCalled();
+  });
+
+  it('records EMPTY_SERIES failure when provider returns 0 candles for a historical gap (fromDate < todayUTC)', async () => {
+    const today = todayUTC();
+    ledger.getTrackedAssets.mockResolvedValue([{ assetId: 'uuid-hbar', symbol: 'HBAR' }]);
+    priceIngestion.getLastIngestedDate.mockResolvedValue('2024-01-10'); // fromDate = 2024-01-11 < today
+    historicalData.getHistoricalOHLCV.mockResolvedValueOnce([]);
+
+    const results = await useCase.execute();
+
+    expect(results).toEqual([{ asset: 'HBAR', datesFetched: 0, errors: [] }]);
+    expect(backfillStatus.recordFailure).toHaveBeenCalledWith({
+      assetId: 'uuid-hbar',
+      symbol: 'HBAR',
+      rangeFrom: '2024-01-11',
+      rangeTo: today,
+      errorClass: 'EMPTY_SERIES',
+    });
+    expect(backfillStatus.recordResolved).not.toHaveBeenCalled();
+    expect(userSettings.setSetting).not.toHaveBeenCalled();
+  });
+
+  it('records resolved and sets needs_recalculation = "true" when new candles (> 0) are written to Parquet', async () => {
+    const today = todayUTC();
+    ledger.getTrackedAssets.mockResolvedValue([{ assetId: 'uuid-btc', symbol: 'BTC' }]);
+    priceIngestion.getLastIngestedDate.mockResolvedValue('2024-01-10');
+    historicalData.getHistoricalOHLCV.mockResolvedValueOnce([
+      {
+        date: '2024-01-11',
+        assetId: '',
+        symbol: 'BTC',
+        open: 45000,
+        high: 46000,
+        low: 44000,
+        close: 45500,
+        volume: 500,
+        currency: 'USD',
+      },
+    ]);
+    priceIngestion.writePricesToParquet.mockResolvedValueOnce(undefined);
+
+    const results = await useCase.execute();
+
+    expect(results).toEqual([{ asset: 'BTC', datesFetched: 1, errors: [] }]);
+    expect(backfillStatus.recordResolved).toHaveBeenCalledWith({
+      assetId: 'uuid-btc',
+      symbol: 'BTC',
+      rangeFrom: '2024-01-11',
+      rangeTo: today,
+    });
+    expect(userSettings.setSetting).toHaveBeenCalledWith('needs_recalculation', 'true');
+    expect(backfillStatus.recordFailure).not.toHaveBeenCalled();
   });
 });

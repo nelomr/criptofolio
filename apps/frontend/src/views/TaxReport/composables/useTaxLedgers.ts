@@ -89,6 +89,7 @@ export function useTaxLedgers() {
   }
 
   return {
+    spotData,
     spotLoading,
     futuresLoading,
     derivativesLoading,

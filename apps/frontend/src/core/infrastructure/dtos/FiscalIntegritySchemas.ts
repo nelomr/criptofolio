@@ -13,6 +13,7 @@ import { z } from 'zod'
 import {
   FIFO_QUALITY_FLAGS,
   FLAG_SEVERITIES,
+  priceBackfillStatusSchema,
 } from '@criptofolio/shared-types'
 import type {
   FiscalIntegrityDefectEntity,
@@ -42,6 +43,7 @@ const ExternalFiscalIntegrityDefectSchema = z
     occurred_at: z.string().nullable(),
     detail_key: z.string().min(1),
     pending_review: z.boolean(),
+    backfill_status: priceBackfillStatusSchema.optional(),
   })
   .transform(
     (raw): FiscalIntegrityDefectEntity => ({
@@ -53,6 +55,9 @@ const ExternalFiscalIntegrityDefectSchema = z
       occurredAt: raw.occurred_at,
       detailKey: raw.detail_key,
       pendingReview: raw.pending_review,
+      ...(raw.backfill_status !== undefined
+        ? { backfillStatus: raw.backfill_status }
+        : {}),
     }),
   )
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { reactive, ref } from 'vue'
 import { mount } from '@vue/test-utils'
+import { Money } from '@criptofolio/core-domain'
 import TaxReportView from './TaxReportView.vue'
 import TaxReportHeader from './components/TaxReportHeader.vue'
 import TaxReportSummaryCards from './components/TaxReportSummaryCards.vue'
@@ -8,6 +9,11 @@ import IntegrityCard from './components/IntegrityCard.vue'
 import PendingValuesReview from './components/PendingValuesReview.vue'
 import EditSpotTransactionDialog from './components/EditSpotTransactionDialog.vue'
 import { Tabs, TabsContent, TabsTrigger } from '@/components/ui/tabs'
+import type { TransactionId } from '@/core/domain/models/BrandedTypes'
+import type {
+  FiscalIntegrityReportEntity,
+  TaxTransactionEntity,
+} from '@/core/domain/models/FiscalEntities'
 
 const mockRoute = reactive<{ query: Record<string, string | undefined> }>({ query: {} })
 const mockRouter = { replace: vi.fn() }
@@ -52,21 +58,24 @@ vi.mock('./composables/useWalletsPort', () => ({
   })
 }))
 
+const spotTransactionsState = ref<TaxTransactionEntity[]>([])
+const fiscalIntegrityState = ref<FiscalIntegrityReportEntity>({
+  groups: [],
+  totalDefects: 0,
+  pendingReview: 0,
+  needsRecalculation: false,
+})
+
 vi.mock('@/composables/queries/useTaxQueries', async () => {
   const vue = await import('vue')
   return {
-    useSpotTransactionsQuery: vi.fn(() => ({ data: vue.ref([]), isLoading: vue.ref(false) })),
+    useSpotTransactionsQuery: vi.fn(() => ({ data: spotTransactionsState, isLoading: vue.ref(false) })),
     useFuturesTransactionsQuery: vi.fn(() => ({ data: vue.ref([]), isLoading: vue.ref(false) })),
     useFuturesDerivativesQuery: vi.fn(() => ({ data: vue.ref([]), isLoading: vue.ref(false) })),
     useTaxReportQuery: vi.fn(() => ({ data: vue.ref(null), isLoading: vue.ref(false) })),
     useAvailableYearsQuery: vi.fn(() => ({ data: vue.ref([2024]), isLoading: vue.ref(false) })),
     useFiscalIntegrityQuery: vi.fn(() => ({
-      data: vue.ref({
-        groups: [],
-        totalDefects: 0,
-        pendingReview: 0,
-        needsRecalculation: false,
-      }),
+      data: fiscalIntegrityState,
       isLoading: vue.ref(false),
       refresh: vi.fn(),
     })),
@@ -117,6 +126,13 @@ describe('TaxReportView.vue', () => {
   beforeEach(() => {
     mockRoute.query = {}
     mockRouter.replace.mockClear()
+    spotTransactionsState.value = []
+    fiscalIntegrityState.value = {
+      groups: [],
+      totalDefects: 0,
+      pendingReview: 0,
+      needsRecalculation: false,
+    }
   })
 
   it('renders all dumb components', () => {
@@ -203,5 +219,71 @@ describe('TaxReportView.vue', () => {
 
     const dialog = wrapper.findComponent(EditSpotTransactionDialog)
     expect(dialog.props('initialFocusField')).toBe(null)
+  })
+
+  it('resolves failed MISSING_PRICE CTA clicks from IntegrityCard against unfiltered spotData across years and real-backend UUID tx.id values', async () => {
+    const tx2023Uuid = 'fa4ef1c7-0099-4000-8000-000000000099' as TransactionId
+    const tx2023Hash = 'fa4ef1c700000000000000000000000000000000000000000000000000000999'
+    const tx2023: TaxTransactionEntity = {
+      id: tx2023Uuid,
+      type: 'AIRDROP',
+      symbol: 'HBAR',
+      amount: new Money('500.00'),
+      totalEur: null,
+      priceEur: null,
+      feeEur: null,
+      timestamp: new Date('2023-05-10T10:00:00.000Z'),
+      exchange: 'Ledger Vault',
+      refId: 'HED-2023-01',
+      idHash: tx2023Hash,
+      fiatCurrency: 'EUR',
+      override: { kind: 'NONE' },
+    }
+    // Active effectiveYear in mock is 2024, so filteredSpot excludes this 2023 row AND tx_id is the UUID (not idHash)
+    spotTransactionsState.value = [tx2023]
+    fiscalIntegrityState.value = {
+      groups: [
+        {
+          qualityFlag: 'MISSING_PRICE',
+          severity: 'medium',
+          count: 1,
+          pendingReview: 1,
+          rows: [
+            {
+              qualityFlag: 'MISSING_PRICE',
+              severity: 'medium',
+              assetId: 'HBAR',
+              accountId: 'acc-ledger',
+              txId: tx2023Uuid,
+              occurredAt: '2023-05-10T10:00:00.000Z',
+              detailKey: 'fifo_quality.missing_price.explanation',
+              pendingReview: true,
+              backfillStatus: {
+                kind: 'failed',
+                attempts: 4,
+                lastAttemptAt: '2026-04-13T04:00:00.000Z',
+                lastErrorClass: 'PAIR_UNSUPPORTED',
+              },
+            },
+          ],
+        },
+      ],
+      totalDefects: 1,
+      pendingReview: 1,
+      needsRecalculation: false,
+    }
+
+    const wrapper = mount(TaxReportView, {
+      global: { stubs: { TaxReportHeader: true, TaxReportSummaryCards: true } },
+    })
+
+    const cta = wrapper.get('[data-testid="missing-price-override-cta"]')
+    await cta.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    const dialog = wrapper.findComponent(EditSpotTransactionDialog)
+    expect(dialog.props('open')).toBe(true)
+    expect(dialog.props('initialFocusField')).toBe('price_fiat')
+    expect(dialog.props('transaction')?.idHash).toBe(tx2023Hash)
   })
 })

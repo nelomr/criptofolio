@@ -460,6 +460,17 @@ export const es: I18nDictionary = {
     "filas pendientes de tu intervención. Los informes siguen disponibles mientras tanto.",
   "tax.integrity.needs_recalculation":
     "Las cifras derivadas están pendientes de recálculo y pueden estar desactualizadas.",
+  "tax.integrity.backfill_pending_badge": "Recuperación programada",
+  "tax.integrity.backfill_pending_desc":
+    "La recuperación histórica de precios se reintenta automáticamente. No requiere acción manual.",
+  "tax.integrity.backfill_failed_badge": "Recuperación fallida",
+  "tax.integrity.backfill_failed_desc":
+    "La consulta automática de precios no pudo resolver una cotización de mercado. Declara un valor manual para incluir esta operación.",
+  "tax.integrity.backfill_resolved_badge": "Precio recuperado",
+  "tax.integrity.backfill_resolved_desc":
+    "Precio histórico recuperado. Recalcula para limpiar este aviso.",
+  "tax.integrity.backfill_attempts_label": "Intentos",
+  "tax.integrity.backfill_last_attempt_label": "Último intento",
 
   // Revisión de valores pendientes
   "tax.pending.title": "Pendiente de tu intervención",

@@ -7,6 +7,7 @@ import type { IMarketDataProvider } from '../../domain/ports/IMarketDataProvider
 import type { IFxRateLedgerPort } from "../../domain/ports/IFxRateLedgerPort.js";
 import type { IExchangeRatePort } from '../../domain/ports/IExchangeRatePort.js';
 import type { ILedgerPort } from '../../domain/ports/ILedgerPort.js';
+import type { IPriceBackfillStatusPort } from '../../domain/ports/IPriceBackfillStatusPort.js';
 import type { IPriceIngestionPort } from '../../domain/ports/IPriceIngestionPort.js';
 import type { IPortfolioAnalyticsPort } from '../../domain/ports/IPortfolioAnalyticsPort.js';
 import type { ITaxCalculatorPort } from '../../domain/ports/ITaxCalculatorPort.js';
@@ -24,6 +25,7 @@ import {
 import { SqliteVaultPortAdapter } from '../adapters/SqliteVaultPortAdapter.js';
 import { InMemoryPriceHistoryAdapter } from '../adapters/InMemoryPriceHistoryAdapter.js';
 import { SQLiteLedgerAdapter } from '../adapters/SQLiteLedgerAdapter.js';
+import { SqlitePriceBackfillStatusAdapter } from '../adapters/SqlitePriceBackfillStatusAdapter.js';
 import { DuckDbParquetPriceAdapter } from '../adapters/DuckDbParquetPriceAdapter.js';
 import { DuckDbPortfolioAnalyticsAdapter } from '../adapters/DuckDbPortfolioAnalyticsAdapter.js';
 import { DuckDbTaxCalculatorAdapter } from '../adapters/DuckDbTaxCalculatorAdapter.js';
@@ -144,6 +146,7 @@ export class DIContainer {
 
   /** Ledger & Ingestion */
   public readonly ledgerPort: ILedgerPort;
+  public readonly priceBackfillStatusPort: IPriceBackfillStatusPort;
   public readonly csvIngestionUseCase: CsvIngestionUseCase;
   public readonly backfillExchangeRateGapsUC: BackfillExchangeRateGapsUC;
   public readonly backfillSchedulerPort: IBackfillSchedulerPort;
@@ -295,6 +298,7 @@ export class DIContainer {
     const ledgerAdapter = new SQLiteLedgerAdapter(this.ledgerDb);
     this.ledgerPort = ledgerAdapter;
     this.fxRateLedgerPort = ledgerAdapter;
+    this.priceBackfillStatusPort = new SqlitePriceBackfillStatusAdapter(this.ledgerDb);
 
     // CSV Ingestion — uses Kraken as the historical price provider
     const priceProvider = new KrakenPriceProviderAdapter(this.krakenMarketDataAdapter);
@@ -336,6 +340,8 @@ export class DIContainer {
       this.ledgerPort,
       this.priceIngestionPort,
       this.krakenMarketDataAdapter,
+      this.priceBackfillStatusPort,
+      this.userSettingsPort,
     );
 
     this.getPortfolioSummaryUseCase = new GetPortfolioSummaryUseCase(
@@ -373,6 +379,7 @@ export class DIContainer {
       this.taxCalculatorPort,
       this.userSettingsPort,
       this.fifoChainFreshnessService,
+      this.priceBackfillStatusPort,
     );
 
     this.getKpisUseCase = new GetKpisUseCase(this.metricsPort, this.fifoChainFreshnessService);
@@ -447,6 +454,8 @@ export class DIContainer {
       this.ledgerPort,
       this.priceIngestionPort,
       this.krakenMarketDataAdapter,
+      this.priceBackfillStatusPort,
+      this.userSettingsPort,
     );
 
     this.getPortfolioSummaryUseCase = new GetPortfolioSummaryUseCase(
@@ -484,6 +493,7 @@ export class DIContainer {
       this.taxCalculatorPort,
       this.userSettingsPort,
       this.fifoChainFreshnessService,
+      this.priceBackfillStatusPort,
     );
 
     this.getKpisUseCase = new GetKpisUseCase(this.metricsPort, this.fifoChainFreshnessService);

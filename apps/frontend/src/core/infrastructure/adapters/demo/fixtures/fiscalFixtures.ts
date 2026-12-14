@@ -30,6 +30,7 @@ export const DEMO_SPOT_TX_HASHES = {
   solSwap2026: 'fa4ef1c700000000000000000000000000000000000000000000000000000113',
   solTransfer2026: 'fa4ef1c700000000000000000000000000000000000000000000000000000114',
   hbarAirdrop2026: 'fa4ef1c700000000000000000000000000000000000000000000000000000115',
+  adaStaking2026: 'fa4ef1c700000000000000000000000000000000000000000000000000000116',
 } as const
 
 export function createSpotTransactions(): TaxTransactionEntity[] {
@@ -260,6 +261,21 @@ export function createSpotTransactions(): TaxTransactionEntity[] {
       exchange: 'Ledger Vault',
       refId: 'HED-AIR-260412-15',
       idHash: DEMO_SPOT_TX_HASHES.hbarAirdrop2026,
+      fiatCurrency: 'EUR',
+      override: { kind: 'NONE' },
+    },
+    {
+      id: 'tx-spot-016' as TransactionId,
+      type: 'REWARD',
+      symbol: 'ADA',
+      amount: new Money('45.00'),
+      totalEur: null,
+      priceEur: null,
+      feeEur: null,
+      timestamp: new Date('2026-04-14T08:00:00.000Z'),
+      exchange: 'Kraken Staking',
+      refId: 'KRK-STK-260414-16',
+      idHash: DEMO_SPOT_TX_HASHES.adaStaking2026,
       fiatCurrency: 'EUR',
       override: { kind: 'NONE' },
     },
@@ -725,7 +741,7 @@ export function createFiscalIntegrityReport(): FiscalIntegrityReportEntity {
       {
         qualityFlag: 'MISSING_PRICE',
         severity: 'medium',
-        count: 1,
+        count: 2,
         pendingReview: 1,
         rows: [
           {
@@ -737,6 +753,25 @@ export function createFiscalIntegrityReport(): FiscalIntegrityReportEntity {
             occurredAt: '2026-04-12T17:05:00.000Z',
             detailKey: 'fifo_quality.missing_price.explanation',
             pendingReview: true,
+            backfillStatus: {
+              kind: 'failed',
+              attempts: 5,
+              lastAttemptAt: '2026-04-13T04:00:00.000Z',
+              lastErrorClass: 'PAIR_UNSUPPORTED',
+            },
+          },
+          {
+            qualityFlag: 'MISSING_PRICE',
+            severity: 'medium',
+            assetId: 'ADA',
+            accountId: DEMO_ACCOUNT_IDS.krakenStaking,
+            txId: DEMO_SPOT_TX_HASHES.adaStaking2026,
+            occurredAt: '2026-04-14T08:00:00.000Z',
+            detailKey: 'fifo_quality.missing_price.explanation',
+            pendingReview: false,
+            backfillStatus: {
+              kind: 'pending',
+            },
           },
         ],
       },
@@ -759,7 +794,7 @@ export function createFiscalIntegrityReport(): FiscalIntegrityReportEntity {
         ],
       },
     ],
-    totalDefects: 2,
+    totalDefects: 3,
     pendingReview: 2,
     needsRecalculation: false,
   }

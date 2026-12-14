@@ -60,3 +60,42 @@ A disposal event whose fiat valuation cannot be determined SHALL be emitted with
 - **THEN** they MUST filter on `is_taxable = 1`
 - **AND** the count of excluded flagged rows MUST be reported alongside the total
 
+### Requirement: Typed Price Backfill Status on Missing-Price Rows
+
+`MISSING_PRICE` SHALL remain the sole persisted FIFO quality flag in `FIFO_QUALITY_FLAGS` for unpriced events, with zero changes to FIFO matching, lot materialization, or SQLite `CHECK` constraints on `tax_lots` and `lot_history_events`. `@criptofolio/shared-types` SHALL export `PRICE_BACKFILL_ERROR_CLASSES`, `PriceBackfillErrorClass`, the discriminated union `PriceBackfillStatus` (`{ kind: 'pending' } | { kind: 'failed'; attempts: number; lastAttemptAt: string; lastErrorClass: PriceBackfillErrorClass } | { kind: 'resolved'; lastAttemptAt: string }`), and `priceBackfillStatusSchema`. `GetFiscalIntegrityUseCase` SHALL enrich every `MISSING_PRICE` row with `backfill_status` using `IPriceBackfillStatusPort` without on-read network fetches, matching persisted attempts by `asset_id` or `symbol`.
+
+#### Scenario: Missing-price row without persisted attempt resolves to pending
+- **GIVEN** a `MISSING_PRICE` data-quality row whose asset has no record in `IPriceBackfillStatusPort`
+- **WHEN** `GetFiscalIntegrityUseCase` builds the fiscal integrity report
+- **THEN** the row MUST retain `quality_flag = 'MISSING_PRICE'` and carry `backfill_status = { kind: 'pending' }`
+- **AND** no synchronous price fetch MUST be triggered
+
+#### Scenario: Missing-price row with persisted failure resolves to failed with metadata
+- **GIVEN** a `MISSING_PRICE` row whose `asset_id` or `symbol` matches a persisted `'failed'` attempt with `attempts = 3`, `last_attempt_at`, and `last_error_class = 'PAIR_UNSUPPORTED'`
+- **WHEN** `GetFiscalIntegrityUseCase` builds the fiscal integrity report
+- **THEN** the row MUST carry `backfill_status = { kind: 'failed', attempts: 3, lastAttemptAt, lastErrorClass: 'PAIR_UNSUPPORTED' }`
+
+#### Scenario: Missing-price row with persisted resolved attempt resolves to resolved until rebuild
+- **GIVEN** a `MISSING_PRICE` row in stale materialized lots whose asset has a persisted `'resolved'` attempt
+- **WHEN** `GetFiscalIntegrityUseCase` builds the fiscal integrity report prior to recalculation
+- **THEN** the row MUST carry `backfill_status = { kind: 'resolved', lastAttemptAt }`
+
+#### Scenario: Non-missing-price rows omit backfill_status and FIFO vocabulary stays unchanged
+- **GIVEN** data-quality rows carrying flags other than `MISSING_PRICE` (such as `MISSING_FX_RATE` or `CUSTODY_RESIDUAL`)
+- **WHEN** `GetFiscalIntegrityUseCase` builds the fiscal integrity report
+- **THEN** those rows MUST omit `backfill_status`
+- **AND** `FIFO_QUALITY_FLAGS` MUST preserve its exact 9-member vocabulary
+
+### Requirement: AI Advisor Fiscal Integrity Row Schema Compatibility
+
+The AI Advisor `fiscalIntegrityRowsTool` `.strict()` row schema SHALL accept optional `backfill_status` validated by `priceBackfillStatusSchema` so enriched `MISSING_PRICE` rows validate cleanly while unknown properties remain rejected.
+
+#### Scenario: Advisor tool validates enriched MISSING_PRICE rows under strict mode
+- **GIVEN** `GetFiscalIntegrityUseCase` returns a `MISSING_PRICE` group whose rows include a valid `backfill_status` union member
+- **WHEN** `fiscalIntegrityRowsTool` validates and serializes the group rows
+- **THEN** validation MUST succeed and preserve `backfill_status` in the tool output
+
+#### Scenario: Advisor tool rejects invalid backfill_status or unexpected row keys
+- **GIVEN** a row payload containing an invalid `backfill_status` shape or an unrecognized extra key
+- **WHEN** `fiscalIntegrityRowsTool` validates the row under `.strict()`
+- **THEN** schema validation MUST fail

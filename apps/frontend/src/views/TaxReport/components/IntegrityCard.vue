@@ -8,7 +8,7 @@
  */
 
 import { computed } from "vue";
-import { AlertTriangle, CheckCircle2, Hospital, RefreshCw } from "lucide-vue-next";
+import { AlertTriangle, CheckCircle2, Hospital, Pencil, RefreshCw } from "lucide-vue-next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,7 +22,11 @@ import {
   severityDotClass,
 } from "@/views/TaxReport/composables/useTaxCalculations";
 import type { FlagSeverity } from "@criptofolio/shared-types";
-import type { FiscalIntegrityReportEntity } from "@/core/domain/models/FiscalEntities";
+import type {
+  FiscalIntegrityDefectEntity,
+  FiscalIntegrityGroupEntity,
+  FiscalIntegrityReportEntity,
+} from "@/core/domain/models/FiscalEntities";
 
 const { t } = useI18n();
 
@@ -35,7 +39,10 @@ const props = withDefaults(
   { isLoading: false, isRebuilding: false },
 );
 
-const emit = defineEmits<{ rebuild: [] }>();
+const emit = defineEmits<{
+  rebuild: [];
+  editRow: [txId: string];
+}>();
 
 const SEVERITY_ORDER: Record<FlagSeverity, number> = { high: 0, medium: 1, low: 2 };
 
@@ -45,6 +52,26 @@ const orderedGroups = computed(() =>
     (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
   ),
 );
+
+function groupActionableCount(group: FiscalIntegrityGroupEntity): number {
+  if (group.qualityFlag !== "MISSING_PRICE") {
+    return group.pendingReview;
+  }
+  return group.rows.filter(
+    (row) => row.pendingReview && row.backfillStatus?.kind === "failed",
+  ).length;
+}
+
+const actionablePendingCount = computed(() =>
+  (props.report?.groups ?? []).reduce(
+    (sum, group) => sum + groupActionableCount(group),
+    0,
+  ),
+);
+
+function backfillKindOf(row: FiscalIntegrityDefectEntity): "pending" | "failed" | "resolved" {
+  return row.backfillStatus?.kind ?? "pending";
+}
 
 const headlineSeverity = computed(() =>
   highestSeverity(orderedGroups.value.map((group) => group.qualityFlag)),
@@ -120,7 +147,7 @@ function assetsOf(rows: { assetId: string | null }[]): string[] {
             data-testid="integrity-pending-count"
             class="text-sm text-muted-foreground"
           >
-            <span class="font-mono tabular-nums">{{ report.pendingReview }}</span>
+            <span class="font-mono tabular-nums">{{ actionablePendingCount }}</span>
             {{ t("tax.integrity.pending_review") }}
           </p>
 
@@ -155,6 +182,101 @@ function assetsOf(rows: { assetId: string | null }[]): string[] {
             <p class="text-xs text-muted-foreground">
               {{ t(qualityFlagExplanationKey(group.qualityFlag)) }}
             </p>
+
+            <div
+              v-if="group.qualityFlag === 'MISSING_PRICE' && group.rows.length > 0"
+              class="mt-1.5 space-y-2 border-t border-border/40 pt-2"
+            >
+              <div
+                v-for="(row, index) in group.rows"
+                :key="row.txId ?? `${row.assetId ?? 'row'}-${index}`"
+                data-testid="missing-price-row"
+                :data-backfill-status="backfillKindOf(row)"
+                class="flex flex-col gap-1.5 rounded-md border border-border/40 bg-surface p-2.5"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Badge
+                      v-if="row.assetId"
+                      variant="outline"
+                      class="font-mono text-[10px] tabular-nums"
+                      >{{ row.assetId }}</Badge
+                    >
+                    <span
+                      v-if="row.occurredAt"
+                      class="font-mono text-[10px] tabular-nums text-muted-foreground"
+                      >{{ row.occurredAt.slice(0, 10) }}</span
+                    >
+                    <span
+                      v-if="row.backfillStatus?.kind === 'failed'"
+                      data-testid="backfill-status-badge"
+                      class="inline-flex items-center rounded-md bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning"
+                      >{{ t("tax.integrity.backfill_failed_badge") }}</span
+                    >
+                    <span
+                      v-else-if="row.backfillStatus?.kind === 'resolved'"
+                      data-testid="backfill-status-badge"
+                      class="inline-flex items-center rounded-md bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info"
+                      >{{ t("tax.integrity.backfill_resolved_badge") }}</span
+                    >
+                    <span
+                      v-else
+                      data-testid="backfill-status-badge"
+                      class="inline-flex items-center rounded-md bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info"
+                      >{{ t("tax.integrity.backfill_pending_badge") }}</span
+                    >
+                  </div>
+
+                  <Button
+                    v-if="row.backfillStatus?.kind === 'failed' && row.txId"
+                    data-testid="missing-price-override-cta"
+                    variant="outline"
+                    size="sm"
+                    @click="emit('editRow', row.txId)"
+                  >
+                    <Pencil class="h-3.5 w-3.5" />
+                    {{ t("tax.pending.declare_price") }}
+                  </Button>
+                </div>
+
+                <template v-if="row.backfillStatus?.kind === 'failed'">
+                  <p class="text-xs text-muted-foreground">
+                    {{ t("tax.integrity.backfill_failed_desc") }}
+                  </p>
+                  <p class="text-[11px] text-muted-foreground">
+                    {{ t("tax.integrity.backfill_attempts_label") }}:
+                    <span
+                      data-testid="backfill-attempts"
+                      class="font-mono tabular-nums text-foreground"
+                      >{{ row.backfillStatus.attempts }}</span
+                    >
+                    ·
+                    {{ t("tax.integrity.backfill_last_attempt_label") }}:
+                    <span
+                      data-testid="backfill-last-attempt"
+                      class="font-mono tabular-nums text-foreground"
+                      >{{ row.backfillStatus.lastAttemptAt }}</span
+                    >
+                  </p>
+                </template>
+
+                <p
+                  v-else-if="row.backfillStatus?.kind === 'resolved'"
+                  class="text-xs text-muted-foreground"
+                >
+                  {{ t("tax.integrity.backfill_resolved_desc") }}
+                  <span
+                    data-testid="backfill-last-attempt"
+                    class="font-mono tabular-nums text-foreground"
+                    >{{ row.backfillStatus.lastAttemptAt }}</span
+                  >
+                </p>
+
+                <p v-else class="text-xs text-muted-foreground">
+                  {{ t("tax.integrity.backfill_pending_desc") }}
+                </p>
+              </div>
+            </div>
           </div>
         </template>
       </template>

@@ -13,6 +13,8 @@ import {
   FISCAL_CLASSIFICATION_FLAGS,
   FLAG_SEVERITY,
   MANUAL_VALUE_PROVENANCE,
+  PRICE_BACKFILL_ERROR_CLASSES,
+  priceBackfillStatusSchema,
   SYNTHETIC_ACCOUNT_PREFIX,
   deriveSyntheticAccountName,
   isSyntheticAccountName,
@@ -263,5 +265,102 @@ describe('deriveSubAccountId', () => {
 
   it('rejects an empty venue', () => {
     expect(() => deriveSubAccountId('', 'earn')).toThrow();
+  });
+});
+
+describe('price backfill status contract', () => {
+  it('keeps FIFO_QUALITY_FLAGS at its exact 9-member vocabulary', () => {
+    expect(FIFO_QUALITY_FLAGS).toHaveLength(9);
+  });
+
+  it('exports the exact 5-member PRICE_BACKFILL_ERROR_CLASSES vocabulary', () => {
+    expect(PRICE_BACKFILL_ERROR_CLASSES).toEqual([
+      'RATE_LIMITED',
+      'PAIR_UNSUPPORTED',
+      'NETWORK_ERROR',
+      'EMPTY_SERIES',
+      'UNKNOWN_ERROR',
+    ]);
+  });
+
+  it('parses valid pending, failed, and resolved discriminated union members', () => {
+    expect(priceBackfillStatusSchema.safeParse({ kind: 'pending' })).toEqual({
+      success: true,
+      data: { kind: 'pending' },
+    });
+
+    for (const errorClass of PRICE_BACKFILL_ERROR_CLASSES) {
+      const failed = {
+        kind: 'failed' as const,
+        attempts: 3,
+        lastAttemptAt: '2026-01-15T12:00:00.000Z',
+        lastErrorClass: errorClass,
+      };
+      expect(priceBackfillStatusSchema.safeParse(failed)).toEqual({
+        success: true,
+        data: failed,
+      });
+    }
+
+    const resolved = {
+      kind: 'resolved' as const,
+      lastAttemptAt: '2026-01-15T12:05:00.000Z',
+    };
+    expect(priceBackfillStatusSchema.safeParse(resolved)).toEqual({
+      success: true,
+      data: resolved,
+    });
+  });
+
+  it('rejects malformed PriceBackfillStatus payloads', () => {
+    // Unknown kind
+    expect(priceBackfillStatusSchema.safeParse({ kind: 'succeeded' }).success).toBe(false);
+    // failed with attempts < 1 or non-integer
+    expect(
+      priceBackfillStatusSchema.safeParse({
+        kind: 'failed',
+        attempts: 0,
+        lastAttemptAt: '2026-01-15T12:00:00.000Z',
+        lastErrorClass: 'NETWORK_ERROR',
+      }).success,
+    ).toBe(false);
+    expect(
+      priceBackfillStatusSchema.safeParse({
+        kind: 'failed',
+        attempts: 1.5,
+        lastAttemptAt: '2026-01-15T12:00:00.000Z',
+        lastErrorClass: 'NETWORK_ERROR',
+      }).success,
+    ).toBe(false);
+    // failed missing lastErrorClass or invalid error class
+    expect(
+      priceBackfillStatusSchema.safeParse({
+        kind: 'failed',
+        attempts: 1,
+        lastAttemptAt: '2026-01-15T12:00:00.000Z',
+      }).success,
+    ).toBe(false);
+    expect(
+      priceBackfillStatusSchema.safeParse({
+        kind: 'failed',
+        attempts: 1,
+        lastAttemptAt: '2026-01-15T12:00:00.000Z',
+        lastErrorClass: 'UNSUPPORTED_PAIR',
+      }).success,
+    ).toBe(false);
+    // failed with empty lastAttemptAt
+    expect(
+      priceBackfillStatusSchema.safeParse({
+        kind: 'failed',
+        attempts: 1,
+        lastAttemptAt: '',
+        lastErrorClass: 'RATE_LIMITED',
+      }).success,
+    ).toBe(false);
+    // resolved missing lastAttemptAt or empty
+    expect(priceBackfillStatusSchema.safeParse({ kind: 'resolved' }).success).toBe(false);
+    expect(
+      priceBackfillStatusSchema.safeParse({ kind: 'resolved', lastAttemptAt: '' }).success,
+    ).toBe(false);
   });
 });

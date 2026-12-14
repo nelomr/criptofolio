@@ -25,6 +25,12 @@ function defect(overrides: Partial<FiscalIntegrityDefectEntity> = {}): FiscalInt
     occurredAt: '2026-01-25T00:00:00.000Z',
     detailKey: 'fifo_quality.missing_price.explanation',
     pendingReview: true,
+    backfillStatus: {
+      kind: 'failed',
+      attempts: 3,
+      lastAttemptAt: '2026-01-26T04:00:00.000Z',
+      lastErrorClass: 'PAIR_UNSUPPORTED',
+    },
     ...overrides,
   }
 }
@@ -156,6 +162,73 @@ describe('PendingValuesReview', () => {
       const wrapper = mountReview({ rows: [], feePendingReviewRows: [] })
 
       expect(wrapper.text()).toContain('tax.pending.none')
+    })
+  })
+
+  describe('missing-price backfill status differentiation', () => {
+    it('excludes pending (or absent backfillStatus) MISSING_PRICE rows from actionable rows, renders bg-info-soft text-info notice, and hides manual override CTA', () => {
+      const wrapper = mountReview({
+        rows: [
+          defect({
+            assetId: 'ADA',
+            txId: 'hash-pending',
+            pendingReview: true,
+            backfillStatus: { kind: 'pending' },
+          }),
+          defect({
+            assetId: 'DOT',
+            txId: 'hash-absent',
+            pendingReview: true,
+            backfillStatus: undefined,
+          }),
+        ],
+      })
+
+      expect(wrapper.find('[data-testid="pending-row"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="edit-row"]').exists()).toBe(false)
+
+      const transientRows = wrapper.findAll('[data-testid="transient-backfill-row"]')
+      expect(transientRows).toHaveLength(2)
+      for (const row of transientRows) {
+        const badge = row.get('[data-testid="backfill-status-badge"]')
+        expect(badge.classes()).toContain('bg-info-soft')
+        expect(badge.classes()).toContain('text-info')
+        expect(row.text()).toContain('tax.integrity.backfill_pending_desc')
+      }
+    })
+
+    it('renders failed MISSING_PRICE rows with bg-warning-soft text-warning, mono attempts and lastAttemptAt, and manual override CTA', () => {
+      const wrapper = mountReview({
+        rows: [
+          defect({
+            assetId: 'HBAR',
+            txId: 'hash-hbar',
+            backfillStatus: {
+              kind: 'failed',
+              attempts: 5,
+              lastAttemptAt: '2026-04-13T04:00:00.000Z',
+              lastErrorClass: 'PAIR_UNSUPPORTED',
+            },
+          }),
+        ],
+      })
+
+      const row = wrapper.get('[data-testid="pending-row"]')
+      const badge = row.get('[data-testid="backfill-status-badge"]')
+      expect(badge.classes()).toContain('bg-warning-soft')
+      expect(badge.classes()).toContain('text-warning')
+
+      const attempts = row.get('[data-testid="backfill-attempts"]')
+      expect(attempts.text()).toBe('5')
+      expect(attempts.classes()).toContain('font-mono')
+      expect(attempts.classes()).toContain('tabular-nums')
+
+      const lastAttempt = row.get('[data-testid="backfill-last-attempt"]')
+      expect(lastAttempt.text()).toBe('2026-04-13T04:00:00.000Z')
+      expect(lastAttempt.classes()).toContain('font-mono')
+      expect(lastAttempt.classes()).toContain('tabular-nums')
+
+      expect(row.find('[data-testid="edit-row"]').exists()).toBe(true)
     })
   })
 })

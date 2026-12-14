@@ -89,6 +89,136 @@ describe('ExternalFiscalIntegritySchema — pending-review surface', () => {
     const result = ExternalFiscalIntegritySchema.safeParse(useCaseResult)
     expect(result.success).toBe(true)
   })
+
+  it('maps backfill_status (pending, failed, resolved) to backfillStatus and omits it when absent', () => {
+    const result = ExternalFiscalIntegritySchema.safeParse({
+      groups: [
+        {
+          quality_flag: 'MISSING_PRICE',
+          severity: 'medium',
+          count: 3,
+          pendingReview: 1,
+          rows: [
+            {
+              quality_flag: 'MISSING_PRICE',
+              severity: 'medium',
+              asset_id: 'ADA',
+              account_id: 'acc-kraken',
+              tx_id: 'tx-pending',
+              occurred_at: '2026-04-14T08:00:00Z',
+              detail_key: 'fifo_quality.missing_price.explanation',
+              pending_review: false,
+              backfill_status: { kind: 'pending' },
+            },
+            {
+              quality_flag: 'MISSING_PRICE',
+              severity: 'medium',
+              asset_id: 'HBAR',
+              account_id: 'acc-ledger',
+              tx_id: 'tx-failed',
+              occurred_at: '2026-04-12T17:05:00Z',
+              detail_key: 'fifo_quality.missing_price.explanation',
+              pending_review: true,
+              backfill_status: {
+                kind: 'failed',
+                attempts: 5,
+                lastAttemptAt: '2026-04-13T04:00:00.000Z',
+                lastErrorClass: 'PAIR_UNSUPPORTED',
+              },
+            },
+            {
+              quality_flag: 'MISSING_PRICE',
+              severity: 'medium',
+              asset_id: 'DOT',
+              account_id: 'acc-kraken',
+              tx_id: 'tx-resolved',
+              occurred_at: '2026-04-10T12:00:00Z',
+              detail_key: 'fifo_quality.missing_price.explanation',
+              pending_review: false,
+              backfill_status: {
+                kind: 'resolved',
+                lastAttemptAt: '2026-04-13T05:00:00.000Z',
+              },
+            },
+          ],
+        },
+        {
+          quality_flag: 'CUSTODY_RESIDUAL',
+          severity: 'low',
+          count: 1,
+          pendingReview: 1,
+          rows: [
+            {
+              quality_flag: 'CUSTODY_RESIDUAL',
+              severity: 'low',
+              asset_id: 'SOL',
+              account_id: 'acc-binance',
+              tx_id: 'tx-sol',
+              occurred_at: '2026-03-09T10:30:00Z',
+              detail_key: 'fifo_quality.custody_residual.explanation',
+              pending_review: true,
+            },
+          ],
+        },
+      ],
+      totalDefects: 4,
+      pendingReview: 2,
+      needsRecalculation: false,
+    })
+
+    expect(result.success).toBe(true)
+    if (result.success) {
+      const missingRows = result.data.groups[0].rows
+      expect(missingRows[0].backfillStatus).toEqual({ kind: 'pending' })
+      expect(missingRows[1].backfillStatus).toEqual({
+        kind: 'failed',
+        attempts: 5,
+        lastAttemptAt: '2026-04-13T04:00:00.000Z',
+        lastErrorClass: 'PAIR_UNSUPPORTED',
+      })
+      expect(missingRows[2].backfillStatus).toEqual({
+        kind: 'resolved',
+        lastAttemptAt: '2026-04-13T05:00:00.000Z',
+      })
+      expect(result.data.groups[1].rows[0].backfillStatus).toBeUndefined()
+    }
+  })
+
+  it('rejects a malformed backfill_status payload', () => {
+    const result = ExternalFiscalIntegritySchema.safeParse({
+      groups: [
+        {
+          quality_flag: 'MISSING_PRICE',
+          severity: 'medium',
+          count: 1,
+          pendingReview: 1,
+          rows: [
+            {
+              quality_flag: 'MISSING_PRICE',
+              severity: 'medium',
+              asset_id: 'HBAR',
+              account_id: 'acc-ledger',
+              tx_id: 'tx-bad',
+              occurred_at: '2026-04-12T17:05:00Z',
+              detail_key: 'fifo_quality.missing_price.explanation',
+              pending_review: true,
+              backfill_status: {
+                kind: 'failed',
+                attempts: 0,
+                lastAttemptAt: '2026-04-13T04:00:00.000Z',
+                lastErrorClass: 'NOT_A_VALID_CLASS',
+              },
+            },
+          ],
+        },
+      ],
+      totalDefects: 1,
+      pendingReview: 1,
+      needsRecalculation: false,
+    })
+
+    expect(result.success).toBe(false)
+  })
 })
 
 describe('ExternalRebuildOutcomeSchema — rebuild summary', () => {

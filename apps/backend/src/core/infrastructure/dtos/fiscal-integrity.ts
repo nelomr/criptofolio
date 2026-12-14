@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { FIFO_QUALITY_FLAGS, FLAG_SEVERITIES } from '@criptofolio/shared-types';
+import {
+  FIFO_QUALITY_FLAGS,
+  FLAG_SEVERITIES,
+  priceBackfillStatusSchema,
+} from '@criptofolio/shared-types';
 
 /**
  * Outbound DTO for the pending-review surface.
@@ -19,6 +23,7 @@ const dataQualityRowSchema = z.object({
   /** An i18n key, never prose: the backend emits no user-facing copy. */
   detail_key: z.string().min(1),
   pending_review: z.boolean(),
+  backfill_status: priceBackfillStatusSchema.optional(),
 });
 
 const dataQualityGroupSchema = z.object({

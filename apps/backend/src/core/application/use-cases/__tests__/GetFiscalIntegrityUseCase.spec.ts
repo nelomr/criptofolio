@@ -5,6 +5,10 @@ import type {
   ITaxCalculatorPort,
 } from '../../../domain/ports/ITaxCalculatorPort.js';
 import type { IUserSettingsPort } from '../../../domain/ports/IUserSettingsPort.js';
+import type {
+  IPriceBackfillStatusPort,
+  PriceBackfillAttemptRecord,
+} from '../../../domain/ports/IPriceBackfillStatusPort.js';
 import type { FifoChainFreshnessService } from '../../services/FifoChainFreshnessService.js';
 
 const fakeFreshnessService = {
@@ -29,7 +33,11 @@ function row(overrides: Partial<FifoDataQualityRow>): FifoDataQualityRow {
   };
 }
 
-function makeUseCase(rows: FifoDataQualityRow[], needsRecalculation: string | null = null) {
+function makeUseCase(
+  rows: FifoDataQualityRow[],
+  needsRecalculation: string | null = null,
+  backfillRecords?: PriceBackfillAttemptRecord[],
+) {
   const taxCalculatorPort: ITaxCalculatorPort = {
     getSpanishTaxReport: vi.fn(),
     calculateLotsAndEvents: vi.fn().mockResolvedValue({ lots: [], events: [] }),
@@ -43,10 +51,24 @@ function makeUseCase(rows: FifoDataQualityRow[], needsRecalculation: string | nu
     getSetting: vi.fn().mockResolvedValue(needsRecalculation),
     setSetting: vi.fn(),
   };
+  const priceBackfillStatusPort: IPriceBackfillStatusPort | undefined =
+    backfillRecords === undefined
+      ? undefined
+      : {
+          recordFailure: vi.fn(),
+          recordResolved: vi.fn(),
+          getAll: vi.fn().mockResolvedValue(backfillRecords),
+        };
   return {
-    useCase: new GetFiscalIntegrityUseCase(taxCalculatorPort, userSettingsPort, fakeFreshnessService),
+    useCase: new GetFiscalIntegrityUseCase(
+      taxCalculatorPort,
+      userSettingsPort,
+      fakeFreshnessService,
+      priceBackfillStatusPort,
+    ),
     taxCalculatorPort,
     userSettingsPort,
+    priceBackfillStatusPort,
   };
 }
 
@@ -119,6 +141,7 @@ describe('GetFiscalIntegrityUseCase', () => {
         occurred_at: '2024-01-01T00:00:00.000Z',
         detail_key: 'fifo_quality.missing_price',
         pending_review: true,
+        backfill_status: { kind: 'pending' },
       },
     ]);
   });
@@ -156,5 +179,162 @@ describe('GetFiscalIntegrityUseCase', () => {
     await useCase.execute({});
 
     expect(userSettingsPort.setSetting).not.toHaveBeenCalled();
+  });
+
+  describe('MISSING_PRICE backfill_status enrichment & read isolation', () => {
+    it('enriches MISSING_PRICE rows without a persisted attempt as pending', async () => {
+      const { useCase } = makeUseCase([row({ asset_id: 'HBAR', tx_id: 'tx-hbar' })], null, []);
+
+      const report = await useCase.execute({});
+
+      expect(report.groups[0]?.rows[0]?.backfill_status).toEqual({ kind: 'pending' });
+    });
+
+    it('enriches MISSING_PRICE rows matching a failed attempt by exact asset_id', async () => {
+      const { useCase } = makeUseCase(
+        [row({ asset_id: 'asset-uuid-hbar', tx_id: 'tx-hbar' })],
+        null,
+        [
+          {
+            assetId: 'asset-uuid-hbar',
+            symbol: 'HBAR',
+            rangeFrom: '2020-01-01',
+            rangeTo: '2025-02-01',
+            outcome: 'failed',
+            attempts: 3,
+            lastAttemptAt: '2025-02-01T10:00:00.000Z',
+            lastErrorClass: 'PAIR_UNSUPPORTED',
+            updatedAt: '2025-02-01T10:00:00.000Z',
+          },
+        ],
+      );
+
+      const report = await useCase.execute({});
+
+      expect(report.groups[0]?.rows[0]?.backfill_status).toEqual({
+        kind: 'failed',
+        attempts: 3,
+        lastAttemptAt: '2025-02-01T10:00:00.000Z',
+        lastErrorClass: 'PAIR_UNSUPPORTED',
+      });
+    });
+
+    it('falls back to case-insensitive uppercase symbol match when row.asset_id carries the ticker', async () => {
+      const { useCase } = makeUseCase(
+        [row({ asset_id: 'hbar', tx_id: 'tx-hbar' })],
+        null,
+        [
+          {
+            assetId: 'asset-uuid-hbar',
+            symbol: 'HBAR',
+            rangeFrom: '2020-01-01',
+            rangeTo: '2025-02-01',
+            outcome: 'failed',
+            attempts: 2,
+            lastAttemptAt: '2025-02-02T12:00:00.000Z',
+            lastErrorClass: 'EMPTY_SERIES',
+            updatedAt: '2025-02-02T12:00:00.000Z',
+          },
+        ],
+      );
+
+      const report = await useCase.execute({});
+
+      expect(report.groups[0]?.rows[0]?.backfill_status).toEqual({
+        kind: 'failed',
+        attempts: 2,
+        lastAttemptAt: '2025-02-02T12:00:00.000Z',
+        lastErrorClass: 'EMPTY_SERIES',
+      });
+    });
+
+    it('enriches MISSING_PRICE rows matching a resolved attempt prior to recalculation', async () => {
+      const { useCase } = makeUseCase(
+        [row({ asset_id: 'BTC', tx_id: 'tx-btc' })],
+        'true',
+        [
+          {
+            assetId: 'asset-uuid-btc',
+            symbol: 'BTC',
+            rangeFrom: '2024-01-01',
+            rangeTo: '2025-02-03',
+            outcome: 'resolved',
+            attempts: 0,
+            lastAttemptAt: '2025-02-03T08:30:00.000Z',
+            lastErrorClass: null,
+            updatedAt: '2025-02-03T08:30:00.000Z',
+          },
+        ],
+      );
+
+      const report = await useCase.execute({});
+
+      expect(report.groups[0]?.rows[0]?.backfill_status).toEqual({
+        kind: 'resolved',
+        lastAttemptAt: '2025-02-03T08:30:00.000Z',
+      });
+    });
+
+    it('strictly omits backfill_status on non-MISSING_PRICE quality flags even if asset has an attempt record', async () => {
+      const { useCase } = makeUseCase(
+        [
+          row({
+            quality_flag: 'MISSING_FX_RATE',
+            asset_id: 'HBAR',
+            detail_key: 'fifo_quality.missing_fx_rate',
+          }),
+          row({
+            quality_flag: 'CUSTODY_RESIDUAL',
+            severity: 'low',
+            asset_id: 'HBAR',
+            tx_id: null,
+            pending_review: false,
+            detail_key: 'fifo_quality.custody_residual',
+          }),
+        ],
+        null,
+        [
+          {
+            assetId: 'HBAR',
+            symbol: 'HBAR',
+            rangeFrom: '2020-01-01',
+            rangeTo: '2025-02-01',
+            outcome: 'failed',
+            attempts: 4,
+            lastAttemptAt: '2025-02-01T10:00:00.000Z',
+            lastErrorClass: 'PAIR_UNSUPPORTED',
+            updatedAt: '2025-02-01T10:00:00.000Z',
+          },
+        ],
+      );
+
+      const report = await useCase.execute({});
+
+      for (const group of report.groups) {
+        for (const r of group.rows) {
+          expect('backfill_status' in r).toBe(false);
+        }
+      }
+    });
+
+    it('[Threat Matrix — Read isolation] triggers zero network calls and zero backfill/FIFO mutations on read', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      const { useCase, taxCalculatorPort, userSettingsPort, priceBackfillStatusPort } = makeUseCase(
+        [row({ asset_id: 'HBAR' })],
+        null,
+        [],
+      );
+
+      await useCase.execute({});
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(priceBackfillStatusPort?.getAll).toHaveBeenCalledOnce();
+      expect(priceBackfillStatusPort?.recordFailure).not.toHaveBeenCalled();
+      expect(priceBackfillStatusPort?.recordResolved).not.toHaveBeenCalled();
+      expect(userSettingsPort.setSetting).not.toHaveBeenCalled();
+      expect(taxCalculatorPort.calculateLotsAndEvents).not.toHaveBeenCalled();
+      expect(taxCalculatorPort.calculateCustodyEntries).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
+    });
   });
 });

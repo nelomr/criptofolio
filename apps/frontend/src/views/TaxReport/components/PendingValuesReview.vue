@@ -62,14 +62,27 @@ const emit = defineEmits<{
   assignDestination: [payload: { idHash: string; counterpartyAccountId: string }];
 }>();
 
-/** Only rows the user can actually act on: a diagnostic with no affordance is noise here. */
+function isTransientMissingPriceRow(row: FiscalIntegrityDefectEntity): boolean {
+  return row.qualityFlag === "MISSING_PRICE" && row.backfillStatus?.kind !== "failed";
+}
+
+/** Only rows the user can actually act on: pending/resolved price backfills retry without manual intervention. */
 const actionableRows = computed(() =>
-  props.rows.filter((row) => row.pendingReview && row.txId !== null),
+  props.rows.filter(
+    (row) => row.pendingReview && !isTransientMissingPriceRow(row) && row.txId !== null,
+  ),
+);
+
+const transientBackfillRows = computed(() =>
+  props.rows.filter((row) => isTransientMissingPriceRow(row)),
 );
 
 /** Nothing at all is waiting on the user, across either surface this card lists. */
 const nothingPending = computed(
-  () => actionableRows.value.length === 0 && props.feePendingReviewRows.length === 0,
+  () =>
+    actionableRows.value.length === 0 &&
+    transientBackfillRows.value.length === 0 &&
+    props.feePendingReviewRows.length === 0,
 );
 
 /** A missing value is declared as a price; a holding with no origin is declared as a destination. */
@@ -133,7 +146,7 @@ function submitDestination(row: FiscalIntegrityDefectEntity) {
           class="flex flex-col gap-2 rounded-lg border border-border/40 bg-surface-2 p-4"
         >
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <span
                 class="w-1.5 h-1.5 rounded-full block"
                 :class="severityDotClass(row.severity)"
@@ -153,6 +166,12 @@ function submitDestination(row: FiscalIntegrityDefectEntity) {
                 v-if="row.occurredAt"
                 class="font-mono text-[10px] tabular-nums text-muted-foreground"
                 >{{ row.occurredAt.slice(0, 10) }}</span
+              >
+              <span
+                v-if="row.qualityFlag === 'MISSING_PRICE' && row.backfillStatus?.kind === 'failed'"
+                data-testid="backfill-status-badge"
+                class="inline-flex items-center rounded-md bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning"
+                >{{ t("tax.integrity.backfill_failed_badge") }}</span
               >
             </div>
 
@@ -184,6 +203,25 @@ function submitDestination(row: FiscalIntegrityDefectEntity) {
             {{ t(qualityFlagExplanationKey(row.qualityFlag)) }}
           </p>
 
+          <p
+            v-if="row.qualityFlag === 'MISSING_PRICE' && row.backfillStatus?.kind === 'failed'"
+            class="text-[11px] text-muted-foreground"
+          >
+            {{ t("tax.integrity.backfill_attempts_label") }}:
+            <span
+              data-testid="backfill-attempts"
+              class="font-mono tabular-nums text-foreground"
+              >{{ row.backfillStatus.attempts }}</span
+            >
+            ·
+            {{ t("tax.integrity.backfill_last_attempt_label") }}:
+            <span
+              data-testid="backfill-last-attempt"
+              class="font-mono tabular-nums text-foreground"
+              >{{ row.backfillStatus.lastAttemptAt }}</span
+            >
+          </p>
+
           <form
             v-if="openEditor === row.txId && needsDestination(row)"
             data-testid="destination-submit"
@@ -208,6 +246,43 @@ function submitDestination(row: FiscalIntegrityDefectEntity) {
               {{ t("tax.pending.save") }}
             </Button>
           </form>
+        </div>
+
+        <div
+          v-for="(row, index) in transientBackfillRows"
+          :key="row.txId ?? `transient-${index}`"
+          data-testid="transient-backfill-row"
+          class="flex flex-col gap-1.5 rounded-lg border border-border/40 bg-surface-2 p-4"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge
+              v-if="row.assetId"
+              variant="outline"
+              class="font-mono text-[10px] tabular-nums"
+              >{{ row.assetId }}</Badge
+            >
+            <span
+              v-if="row.occurredAt"
+              class="font-mono text-[10px] tabular-nums text-muted-foreground"
+              >{{ row.occurredAt.slice(0, 10) }}</span
+            >
+            <span
+              data-testid="backfill-status-badge"
+              class="inline-flex items-center rounded-md bg-info-soft px-2 py-0.5 text-[11px] font-medium text-info"
+              >{{
+                row.backfillStatus?.kind === "resolved"
+                  ? t("tax.integrity.backfill_resolved_badge")
+                  : t("tax.integrity.backfill_pending_badge")
+              }}</span
+            >
+          </div>
+          <p class="text-xs text-muted-foreground">
+            {{
+              row.backfillStatus?.kind === "resolved"
+                ? t("tax.integrity.backfill_resolved_desc")
+                : t("tax.integrity.backfill_pending_desc")
+            }}
+          </p>
         </div>
 
         <!--

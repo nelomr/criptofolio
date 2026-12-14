@@ -89,6 +89,7 @@ async function runRebuild() {
 }
 
 const {
+  spotData,
   spotLoading,
   derivativesLoading,
   availableYears,
@@ -103,9 +104,15 @@ const {
   closeEdit,
 } = useTaxLedgers();
 
-const editingTransaction = computed(
-  () => filteredSpot.value.find((tx) => tx.idHash === editingIdHash.value) ?? null,
-);
+const editingTransaction = computed(() => {
+  const target = editingIdHash.value;
+  if (!target) return null;
+  return (
+    (spotData.value ?? []).find(
+      (tx) => tx.idHash === target || tx.id === target,
+    ) ?? null
+  );
+});
 
 /**
  * The one signal `EditSpotTransactionDialog` needs to pre-focus `price_fiat`: a row opened from
@@ -119,9 +126,12 @@ function openEditFromLedgers(tx: Parameters<typeof handleEdit>[0]) {
   handleEdit(tx);
 }
 
-function openEditFromPendingReview(idHash: string) {
+function openEditFromPendingReview(target: string) {
+  const matched = (spotData.value ?? []).find(
+    (tx) => tx.idHash === target || tx.id === target,
+  );
   editInitialFocusField.value = 'price_fiat';
-  editingIdHash.value = idHash;
+  editingIdHash.value = matched?.idHash ?? target;
 }
 
 function closeEditDialog() {
@@ -252,6 +262,7 @@ function handleMarketChange(value: string | number) {
                 :isLoading="integrityLoading"
                 :isRebuilding="rebuild.isLoading.value"
                 @rebuild="runRebuild"
+                @editRow="openEditFromPendingReview"
               />
             </div>
 

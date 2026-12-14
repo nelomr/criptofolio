@@ -7,6 +7,7 @@
  * without an import cycle.
  */
 
+import { z } from 'zod';
 import { SPOT_TX_TYPES, type SpotTxType } from './spot-tx-types.js';
 
 // ---------------------------------------------------------------------------
@@ -196,6 +197,41 @@ export const FLAG_SEVERITY: Record<FifoQualityFlag, FlagSeverity> = {
  */
 export const MANUAL_VALUE_PROVENANCE = ['MARKET', 'MANUAL', 'MARKET_CONVERTED'] as const;
 export type ManualValueProvenance = (typeof MANUAL_VALUE_PROVENANCE)[number];
+
+// ---------------------------------------------------------------------------
+// Price backfill observability contract (enriches MISSING_PRICE rows)
+// ---------------------------------------------------------------------------
+
+/**
+ * Classified terminal failure causes for asynchronous historical price backfill jobs.
+ */
+export const PRICE_BACKFILL_ERROR_CLASSES = [
+  'RATE_LIMITED',
+  'PAIR_UNSUPPORTED',
+  'NETWORK_ERROR',
+  'EMPTY_SERIES',
+  'UNKNOWN_ERROR',
+] as const;
+export type PriceBackfillErrorClass = (typeof PRICE_BACKFILL_ERROR_CLASSES)[number];
+
+/**
+ * Discriminated union describing the backfill state of a MISSING_PRICE row without
+ * expanding the persisted FIFO_QUALITY_FLAGS vocabulary.
+ */
+export const priceBackfillStatusSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('pending') }),
+  z.object({
+    kind: z.literal('failed'),
+    attempts: z.number().int().min(1),
+    lastAttemptAt: z.string().min(1),
+    lastErrorClass: z.enum(PRICE_BACKFILL_ERROR_CLASSES),
+  }),
+  z.object({
+    kind: z.literal('resolved'),
+    lastAttemptAt: z.string().min(1),
+  }),
+]);
+export type PriceBackfillStatus = z.infer<typeof priceBackfillStatusSchema>;
 
 // ---------------------------------------------------------------------------
 // Account naming contracts

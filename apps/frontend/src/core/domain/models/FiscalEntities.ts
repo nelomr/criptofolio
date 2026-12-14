@@ -20,6 +20,7 @@ import type {
   FiscalClassificationFlag,
   ManualValueProvenance,
   FlagSeverity,
+  PriceBackfillStatus,
 } from '@criptofolio/shared-types'
 
 // ---------------------------------------------------------------------------
@@ -368,7 +369,10 @@ export interface FiscalIntegrityDefectEntity {
   /** An i18n key, never prose — the backend emits no user-facing copy. */
   detailKey: string
   pendingReview: boolean
+  backfillStatus?: PriceBackfillStatus
 }
+
+export type FiscalIntegrityIssue = FiscalIntegrityDefectEntity
 
 export interface FiscalIntegrityGroupEntity {
   qualityFlag: FifoQualityFlag

@@ -264,6 +264,70 @@ describe('fiscal override routes', () => {
     expect(await res.json()).toEqual(INTEGRITY_REPORT);
   });
 
+  describe('backfill_status serialization on GET /integrity', () => {
+    const FAILED = {
+      kind: 'failed',
+      attempts: 3,
+      lastAttemptAt: '2025-01-02T00:00:00.000Z',
+      lastErrorClass: 'PAIR_UNSUPPORTED',
+    };
+    const RESOLVED = { kind: 'resolved', lastAttemptAt: '2025-01-02T00:00:00.000Z' };
+    const FX_ROW = {
+      ...INTEGRITY_ROW,
+      quality_flag: 'MISSING_FX_RATE',
+      detail_key: 'fifo_quality.missing_fx_rate',
+    };
+
+    it.each([
+      ['pending', { kind: 'pending' }],
+      ['failed', FAILED],
+      ['resolved', RESOLVED],
+    ])('serializes a %s backfill_status on MISSING_PRICE rows', async (_label, status) => {
+      const report = {
+        ...INTEGRITY_REPORT,
+        groups: [{ ...INTEGRITY_REPORT.groups[0], rows: [{ ...INTEGRITY_ROW, backfill_status: status }] }],
+      };
+      call(container, 'getFiscalIntegrityUseCase').mockResolvedValueOnce(report);
+
+      const res = await app.request('/fiscal/integrity');
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual(report);
+    });
+
+    it('omits backfill_status on non-MISSING_PRICE rows', async () => {
+      const report = {
+        ...INTEGRITY_REPORT,
+        groups: [
+          { ...INTEGRITY_REPORT.groups[0], quality_flag: 'MISSING_FX_RATE', rows: [FX_ROW] },
+        ],
+      };
+      call(container, 'getFiscalIntegrityUseCase').mockResolvedValueOnce(report);
+
+      const res = await app.request('/fiscal/integrity');
+
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { groups: Array<{ rows: Array<Record<string, unknown>> }> };
+      expect('backfill_status' in body.groups[0]!.rows[0]!).toBe(false);
+    });
+
+    it('refuses a malformed backfill_status on the way out', async () => {
+      call(container, 'getFiscalIntegrityUseCase').mockResolvedValueOnce({
+        ...INTEGRITY_REPORT,
+        groups: [
+          {
+            ...INTEGRITY_REPORT.groups[0],
+            rows: [{ ...INTEGRITY_ROW, backfill_status: { kind: 'failed', attempts: 0 } }],
+          },
+        ],
+      });
+
+      const res = await app.request('/fiscal/integrity');
+
+      expect(res.status).toBe(500);
+    });
+  });
+
   it('scopes the integrity report to the requested account', async () => {
     await app.request('/fiscal/integrity?accountId=acc-9');
 
