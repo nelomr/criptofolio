@@ -1,4 +1,10 @@
-import type { AdvisorStreamEvent, ExecutionProfiles, ModelChain } from '@criptofolio/shared-types'
+import type {
+  AdvisorAuditPurgeResponse,
+  AdvisorMonthlyUsage,
+  AdvisorStreamEvent,
+  ExecutionProfiles,
+  ModelChain,
+} from '@criptofolio/shared-types'
 import type { AdvisorAskRequest, AdvisorConfig } from '@/core/domain/models/AdvisorEntities'
 
 /**
@@ -20,4 +26,6 @@ export interface IAdvisorPort {
   setModelChain(chain: ModelChain): Promise<void>
   getExecutionProfiles(): Promise<ExecutionProfiles>
   setExecutionProfiles(profiles: ExecutionProfiles): Promise<ExecutionProfiles>
+  getMonthlyUsage(): Promise<AdvisorMonthlyUsage>
+  purgeRuns(): Promise<AdvisorAuditPurgeResponse>
 }

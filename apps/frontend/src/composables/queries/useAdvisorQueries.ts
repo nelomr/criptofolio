@@ -4,6 +4,7 @@ import { ADVISOR_PORT_KEY } from '@/core/injectionKeys'
 
 export const ADVISOR_CONFIG_KEY = ['advisor', 'config']
 export const ADVISOR_EXECUTION_PROFILES_KEY = ['advisor', 'execution-profiles']
+export const ADVISOR_MONTHLY_USAGE_KEY = ['advisor', 'usage']
 
 function injectAdvisorPort() {
   const port = inject(ADVISOR_PORT_KEY)
@@ -28,5 +29,14 @@ export function useAdvisorExecutionProfilesQuery() {
   return useQuery({
     key: ADVISOR_EXECUTION_PROFILES_KEY,
     query: () => port.getExecutionProfiles(),
+  })
+}
+
+export function useAdvisorMonthlyUsageQuery() {
+  const port = injectAdvisorPort()
+
+  return useQuery({
+    key: ADVISOR_MONTHLY_USAGE_KEY,
+    query: () => port.getMonthlyUsage(),
   })
 }

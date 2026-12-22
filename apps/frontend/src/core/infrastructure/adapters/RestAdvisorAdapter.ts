@@ -1,6 +1,10 @@
 import {
+  advisorAuditPurgeResponseSchema,
+  advisorMonthlyUsageSchema,
   advisorStreamEventSchema,
   executionProfilesSchema,
+  type AdvisorAuditPurgeResponse,
+  type AdvisorMonthlyUsage,
   type AdvisorStreamEvent,
   type ExecutionProfiles,
   type ModelChain,
@@ -134,6 +138,26 @@ export class RestAdvisorAdapter implements IAdvisorPort {
       throw new AdvisorAdapterError(`/api/advisor/config/execution-profiles returned ${res.status}`)
     }
     return parseOrFail(executionProfilesSchema, await res.json(), 'RestAdvisorAdapter.setExecutionProfiles')
+  }
+
+  async getMonthlyUsage(): Promise<AdvisorMonthlyUsage> {
+    const res = await bffClient.api.advisor.usage.$get()
+    if (!res.ok) {
+      throw new AdvisorAdapterError(`/api/advisor/usage returned ${res.status}`)
+    }
+    return parseOrFail(advisorMonthlyUsageSchema, await res.json(), 'RestAdvisorAdapter.getMonthlyUsage')
+  }
+
+  async purgeRuns(): Promise<AdvisorAuditPurgeResponse> {
+    const res = await bffClient.api.advisor.runs.$delete()
+    if (!res.ok) {
+      errorBus.emit('operation-error', {
+        code: 'ADVISOR_AUDIT_PURGE_FAILED',
+        message: 'errors.advisor.audit_purge_failed',
+      })
+      throw new AdvisorAdapterError(`/api/advisor/runs returned ${res.status}`)
+    }
+    return parseOrFail(advisorAuditPurgeResponseSchema, await res.json(), 'RestAdvisorAdapter.purgeRuns')
   }
 }
 

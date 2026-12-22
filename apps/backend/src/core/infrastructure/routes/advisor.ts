@@ -11,13 +11,22 @@ import {
 import type { AiProviderId } from '@criptofolio/shared-types';
 import { bffLogger } from '../../utils/logger.js';
 import type { AskAdvisorUC } from '../../application/use-cases/AskAdvisorUC.js';
+import type { GetAdvisorMonthlyUsageUC } from '../../application/use-cases/GetAdvisorMonthlyUsageUC.js';
+import type { PurgeAdvisorRunLogUC } from '../../application/use-cases/PurgeAdvisorRunLogUC.js';
 import type { AdvisorEvent } from '../../domain/models/AdvisorEvent.js';
 import type { IUserSettingsPort } from '../../domain/ports/IUserSettingsPort.js';
 import type { IVaultCredentialsPort } from '../../domain/ports/IVaultCredentialsPort.js';
 import type { ICryptographyPort } from '../../domain/ports/ICryptographyPort.js';
 import { readModelChain, writeModelChain } from '../ai/models/resolveModelChain.js';
 import { readExecutionProfiles, writeExecutionProfiles } from '../ai/models/executionProfilesSettings.js';
-import { toWireEvent, askAdvisorRequestSchema, advisorConfigSchema, advisorAnswerSchema } from '../dtos/advisor.js';
+import {
+  toWireEvent,
+  askAdvisorRequestSchema,
+  advisorConfigSchema,
+  advisorAnswerSchema,
+  advisorMonthlyUsageSchema,
+  advisorAuditPurgeResponseSchema,
+} from '../dtos/advisor.js';
 import type { AdvisorAnswer } from '../dtos/advisor.js';
 
 type Env = { Bindings: { MODE?: string; SECRET_API_KEY?: string } };
@@ -31,6 +40,8 @@ const KEEP_ALIVE_INTERVAL_MS = 15_000;
  */
 export interface AdvisorRouteDeps {
   readonly askAdvisorUC: Pick<AskAdvisorUC, 'execute'>;
+  readonly getAdvisorMonthlyUsageUC: Pick<GetAdvisorMonthlyUsageUC, 'execute'>;
+  readonly purgeAdvisorRunLogUC: Pick<PurgeAdvisorRunLogUC, 'execute'>;
   readonly userSettingsPort: IUserSettingsPort;
   readonly vaultCredentialsPort: IVaultCredentialsPort;
   readonly cryptographyPort: ICryptographyPort;
@@ -180,6 +191,16 @@ export function createAdvisorApi(deps: AdvisorRouteDeps) {
       const profiles = c.req.valid('json');
       await writeExecutionProfiles(deps.userSettingsPort, profiles);
       return c.json(profiles);
+    })
+
+    .get('/usage', async (c) => {
+      const usage = await deps.getAdvisorMonthlyUsageUC.execute();
+      return c.json(advisorMonthlyUsageSchema.parse(usage));
+    })
+
+    .delete('/runs', async (c) => {
+      const result = await deps.purgeAdvisorRunLogUC.execute();
+      return c.json(advisorAuditPurgeResponseSchema.parse(result));
     });
 }
 

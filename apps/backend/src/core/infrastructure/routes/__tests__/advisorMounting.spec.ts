@@ -7,8 +7,10 @@ const BACKEND_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 const ROUTES_DIR = path.resolve(import.meta.dirname, '..');
 
 const ADVISOR_ROUTES = [
+  'DELETE /api/advisor/runs',
   'GET /api/advisor/config',
   'GET /api/advisor/config/execution-profiles',
+  'GET /api/advisor/usage',
   'POST /api/advisor/ask',
   'POST /api/advisor/stream',
   'PUT /api/advisor/config/execution-profiles',
@@ -20,7 +22,7 @@ function registered(): string[] {
 }
 
 describe('advisor route mounting', () => {
-  it('mounts exactly the six advisor endpoints under /api/advisor', () => {
+  it('mounts exactly the eight advisor endpoints under /api/advisor', () => {
     const advisor = registered().filter((r) => r.split(' ')[1]?.startsWith('/api/advisor'));
     expect([...new Set(advisor)].sort()).toEqual(ADVISOR_ROUTES);
   });

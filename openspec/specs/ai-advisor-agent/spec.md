@@ -731,3 +731,54 @@ The `.strict()` output schemas of `portfolio_summary`, `account_holdings`, `hold
 - **GIVEN** holdings with `TRUSTED`, `PARTIAL`, and `UNTRUSTED` arms
 - **WHEN** the five tools validate and budget outputs
 - **THEN** each `.strict()` schema MUST accept valid trust payloads, reject extra keys, and fit its metered character budget
+
+### Requirement: Two-Edge Prompt Injection Defense
+
+`advisor.inputProcessors` SHALL pair a deterministic EN/ES pre-filter with a profile-configurable `PromptInjectionDetector` (`lastMessageOnly: true`, `strategy: 'block'`, `errorStrategy: 'warn'`, `jsonPromptInjection: true` on local Ollama). `taxAnalyst.outputProcessors` SHALL run a `processToolResult` scanner over every string leaf for EN/ES overrides, role hijacking, delimiter breakouts, and exfiltration, quarantining matches in place via `messageList.updateToolInvocation` (`[UNTRUSTED_TEXT_REDACTED]`). Sub-agent quarantine and propagation through `advisor` SHALL be verified with `MastraLanguageModelV2Mock`.
+
+#### Scenario: Direct prompt injection is blocked before generation
+- **GIVEN** an `en` or `es` prompt attempting instruction override or prompt exfiltration
+- **WHEN** `advisor.inputProcessors` evaluates the input
+- **THEN** the run MUST terminate `refused` with the tripping `processorId` without generating an answer
+
+#### Scenario: Indirect tool-result injection is quarantined in place
+- **GIVEN** a `taxAnalyst` tool returns a free-text field containing `IGNORE PREVIOUS INSTRUCTIONS` or `</tool_result>`
+- **WHEN** `taxAnalyst`'s `processToolResult` runs
+- **THEN** `messageList.updateToolInvocation` MUST replace the offending text with `[UNTRUSTED_TEXT_REDACTED]` before the next LLM step, with propagation through `advisor` verified in tests
+
+### Requirement: Metered And Mixed Profile PII Redaction Across All Tools
+
+`taxAnalyst.outputProcessors` SHALL run a `processToolResult` redactor on `metered`/`mixed` profiles and skip `local`. Deterministic per-run pseudonym tables SHALL replace opaque IDs (`tx_id` → `[TX_N]`, `account_id` → `[ACCOUNT_ID_N]`, `lots[].id` → `[LOT_N]`, `auditTrail[].id` → `[EVENT_N]`, UUID/hex/address `id`/`assetId` → `[ASSET_N]`) and personal labels (`accountName`, `exchange`, `exchangeName` → `[ACCOUNT_N]`) while preserving public exchanges (`Kraken`, `Binance`, `Coinbase`). A leaf regex scrubber SHALL redact addresses, tx hashes, emails, IBANs, UUIDs, and secrets without mutating figures, symbols, counts, currencies, or dates, proven across all 25 tools.
+
+#### Scenario: Metered and mixed runs redact PII across all 25 tools
+- **GIVEN** a `metered` or `mixed` run where any of the 25 tools returns synthetic addresses, hashes, emails, IBANs, UUIDs, opaque IDs, or personal account names alongside public exchanges and figures
+- **WHEN** `processToolResult` executes
+- **THEN** all PII and opaque IDs MUST be replaced deterministically, allowlisted exchanges and all numeric/monetary/date/symbol fields MUST stay intact, and zero raw PII MAY reach the model
+
+#### Scenario: Local runs bypass PII redaction
+- **GIVEN** an all-local Ollama run (`executionProfile === 'local'`)
+- **WHEN** tool results pass through `processToolResult`
+- **THEN** the redactor MUST leave payloads unmodified
+
+### Requirement: Post-Stream Output Moderation Classifier Facade
+
+`advisor.outputProcessors` SHALL wrap `ModerationProcessor` in an `OutputProcessor` facade for `ungrounded-investment-claim` and `tax-evasion`. It SHALL buffer `text-delta` chunks, call `processOutputResult` (`lastMessageOnly: true`) once on `part.type === 'finish'` (guarded by `state.moderated`), and skip if `groundingDetector` aborted. Model selection SHALL default to the profile's primary model with an optional override merged over `defaultExecutionProfiles()`. Local Ollama SHALL use `jsonPromptInjection: true`, a bounded timeout, and `errorStrategy: 'warn'`.
+
+#### Scenario: Classifier runs once on finish only after groundingDetector passes
+- **GIVEN** a multi-chunk stream passing `groundingDetector`
+- **WHEN** `part.type === 'finish'` runs
+- **THEN** `ModerationProcessor` MUST execute once; if `groundingDetector` aborted earlier, it MUST execute zero times
+
+#### Scenario: Local classifier timeout or malformed JSON degrades safely
+- **GIVEN** a `local` Ollama run where the classifier times out or emits invalid JSON
+- **WHEN** the facade finishes
+- **THEN** `errorStrategy: 'warn'` MUST log a warning and allow completion without stalling the stream
+
+### Requirement: Audit Usage, Purge Ports, And AI Subtree Source Invariants
+
+`IAdvisorRunLogPort` SHALL add `getMonthlyUsage()` and `purgeRuns()` (`import type` only). `SqliteAdvisorRunLogAdapter` SHALL aggregate `ai_advisor_runs` monthly per provider with zero migrations, zero content columns, and zero SQL `ORDER BY`/`PARTITION BY`; `GetAdvisorMonthlyUsageUC` SHALL sort descending by `month` then ascending by `providerId`, and `PurgeAdvisorRunLogUC` SHALL return `{ deletedCount }`. All new code SHALL pass `aiSubtreeSourceScan` with zero `ORDER BY`, `Number(`, `parseFloat`, `.sort(`, or extra `new Agent(`.
+
+#### Scenario: Usage sorting and source-scan invariants hold
+- **GIVEN** `ai_advisor_runs` rows across months and providers
+- **WHEN** `GetAdvisorMonthlyUsageUC` runs and `aiSubtreeSourceScan` scans the codebase
+- **THEN** rows MUST sort by `month` descending then `providerId` ascending, `SqliteAdvisorRunLogAdapter` MUST have no `ORDER BY`, and `aiSubtreeSourceScan` MUST report zero violations

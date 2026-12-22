@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import type { AdvisorStreamEvent, ExecutionProfiles, ModelChain } from '@criptofolio/shared-types'
+import type {
+  AdvisorAuditPurgeResponse,
+  AdvisorMonthlyUsage,
+  AdvisorStreamEvent,
+  ExecutionProfiles,
+  ModelChain,
+} from '@criptofolio/shared-types'
 import { defaultExecutionProfiles } from '@criptofolio/shared-types'
 import type { IAdvisorPort } from '../IAdvisorPort'
 import type { AdvisorConfig, AdvisorAskRequest } from '../../models/AdvisorEntities'
@@ -26,6 +32,14 @@ class RecordingAdvisorPort implements IAdvisorPort {
 
   async setExecutionProfiles(profiles: ExecutionProfiles): Promise<ExecutionProfiles> {
     return profiles
+  }
+
+  async getMonthlyUsage(): Promise<AdvisorMonthlyUsage> {
+    return { months: [] }
+  }
+
+  async purgeRuns(): Promise<AdvisorAuditPurgeResponse> {
+    return { deletedCount: 0 }
   }
 }
 

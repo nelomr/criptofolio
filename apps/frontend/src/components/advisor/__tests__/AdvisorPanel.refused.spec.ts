@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, type VueWrapper } from '@vue/test-utils'
-import { createControlledPort, failed, mountPanel, refused, resetPanel, send } from './advisorTestKit'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import AdvisorTurn from '../AdvisorTurn.vue'
+import { createControlledPort, createTestRouter, failed, mountPanel, nextFrame, refused, resetPanel, send, token } from './advisorTestKit'
 import { copy } from './i18nMock'
 
 vi.mock('@/composables/useI18n', async () => {
@@ -89,5 +90,53 @@ describe('refusal reformulation chip', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="advisor-rephrase"]').exists()).toBe(false)
+  })
+})
+
+describe('post-hoc refusal after streamed tokens', () => {
+  it('clears and hides streamed answer text and renders only AdvisorOutcome when refused arrives post-stream', async () => {
+    const harness = createControlledPort()
+    wrapper = await mountPanel(harness.port)
+    await send(wrapper, QUESTION)
+
+    harness.lastRun.push(token('You should definitely buy BTC '))
+    harness.lastRun.push(token('before Friday.'))
+    await nextFrame()
+    expect(wrapper.find('[data-testid="advisor-answer"]').text()).toContain('You should definitely buy BTC')
+
+    harness.lastRun.push(refused('ungrounded investment claim'))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="advisor-answer"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('You should definitely buy BTC')
+    expect(wrapper.text()).not.toContain('before Friday.')
+    expect(wrapper.find('[data-testid="advisor-refused"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="advisor-refused"]').text()).toContain('ungrounded investment claim')
+    expect(wrapper.find('[data-testid="advisor-rephrase"]').exists()).toBe(true)
+  })
+
+  it('hides advisor-answer in AdvisorTurn even if a refused turn still carries non-empty answer prose', () => {
+    wrapper = mount(AdvisorTurn, {
+      global: { plugins: [createTestRouter()] },
+      props: {
+        isLast: true,
+        turn: {
+          message: QUESTION,
+          answer: 'withheld prose that must never appear',
+          tools: [],
+          outcome: {
+            kind: 'refused',
+            threadId: 'thread-1',
+            reason: 'moderation withheld',
+            processorId: 'moderation-classifier',
+          },
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-testid="advisor-answer"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('withheld prose that must never appear')
+    expect(wrapper.find('[data-testid="advisor-refused"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="advisor-refused"]').text()).toContain('moderation withheld')
   })
 })

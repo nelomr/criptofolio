@@ -53,6 +53,7 @@ data/historical/
 
 # Temporary/untracked folders
 prices_assets/
+data/advisor-evals/
 
 # Databases
 *.db

@@ -37,6 +37,12 @@ function scriptedPort(...runs: Run[]): ScriptedPort {
     async setExecutionProfiles(profiles) {
       return profiles
     },
+    async getMonthlyUsage() {
+      return { months: [] }
+    },
+    async purgeRuns() {
+      return { deletedCount: 0 }
+    },
   }
 }
 
@@ -167,6 +173,34 @@ describe('useAdvisorChat streaming state', () => {
     await chat.send('hi')
 
     expect(chat.state.value).toEqual({ kind: 'refused', threadId: 't1', reason: 'off topic', processorId: 'scope' })
+  })
+
+  it('clears streamed tokens when a post-hoc refused frame arrives', async () => {
+    const chat = useAdvisorChat(
+      scriptedPort(
+        emitting(
+          token('You should buy '),
+          token('100 BTC today.'),
+          {
+            kind: 'refused',
+            runId: 'run-1',
+            threadId: 't1',
+            reason: 'ungrounded investment claim',
+            processorId: 'moderation-classifier',
+          },
+        ),
+      ),
+    )
+
+    await chat.send('what should I buy?')
+
+    expect(chat.turns.value[0].answer).toBe('')
+    expect(chat.state.value).toEqual({
+      kind: 'refused',
+      threadId: 't1',
+      reason: 'ungrounded investment claim',
+      processorId: 'moderation-classifier',
+    })
   })
 
   it('maps a failed terminal frame to a failed state carrying the code', async () => {

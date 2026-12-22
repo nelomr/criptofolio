@@ -1,6 +1,8 @@
 import {
   classifyExecutionProfile,
   executionProfilesSchema,
+  type AdvisorAuditPurgeResponse,
+  type AdvisorMonthlyUsage,
   type AdvisorStreamEvent,
   type ExecutionProfiles,
   type ModelChain,
@@ -124,6 +126,10 @@ export class DemoAdvisorAdapter implements IAdvisorPort {
 
     if (signal.aborted) return
 
+    const inputTokens = Math.max(64, Math.ceil(request.message.length / 4) + script.tools.length * 120)
+    const outputTokens = Math.max(32, Math.ceil(script.markdown.length / 4))
+    this.state.recordAdvisorRunUsage(activeEntry.providerId, inputTokens, outputTokens)
+
     yield {
       kind: 'done',
       runId,
@@ -131,8 +137,8 @@ export class DemoAdvisorAdapter implements IAdvisorPort {
       providerId: activeEntry.providerId,
       modelId: activeEntry.modelId,
       usage: {
-        inputTokens: Math.max(64, Math.ceil(request.message.length / 4) + script.tools.length * 120),
-        outputTokens: Math.max(32, Math.ceil(script.markdown.length / 4)),
+        inputTokens,
+        outputTokens,
       },
       toolsCalled: [...script.tools],
       executionProfile,
@@ -158,5 +164,13 @@ export class DemoAdvisorAdapter implements IAdvisorPort {
   async setExecutionProfiles(profiles: ExecutionProfiles): Promise<ExecutionProfiles> {
     const checked = executionProfilesSchema.parse(profiles)
     return this.state.setExecutionProfiles(checked)
+  }
+
+  async getMonthlyUsage(): Promise<AdvisorMonthlyUsage> {
+    return this.state.getAdvisorMonthlyUsage()
+  }
+
+  async purgeRuns(): Promise<AdvisorAuditPurgeResponse> {
+    return this.state.purgeAdvisorRuns()
   }
 }

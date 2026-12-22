@@ -76,7 +76,14 @@ import { SetSpotTransactionOverrideUseCase } from '../../application/use-cases/o
 import { RemoveSpotTransactionOverrideUseCase } from '../../application/use-cases/overrides/RemoveSpotTransactionOverrideUseCase.js';
 import { RemoveTransferDestinationUseCase } from '../../application/use-cases/overrides/RemoveTransferDestinationUseCase.js';
 import type { AskAdvisorUC } from '../../application/use-cases/AskAdvisorUC.js';
-import { composeAskAdvisor, lateBoundToolUseCases, readAdvisorEnv } from './advisorComposition.js';
+import type { GetAdvisorMonthlyUsageUC } from '../../application/use-cases/GetAdvisorMonthlyUsageUC.js';
+import type { PurgeAdvisorRunLogUC } from '../../application/use-cases/PurgeAdvisorRunLogUC.js';
+import {
+  composeAdvisorAuditUseCases,
+  composeAskAdvisor,
+  lateBoundToolUseCases,
+  readAdvisorEnv,
+} from './advisorComposition.js';
 
 class UninitializedAnalyticalDatabaseAdapter implements IAnalyticalDatabasePort {
   async initialize(): Promise<void> {}
@@ -189,6 +196,8 @@ export class DIContainer {
   public removeTransferDestinationUseCase: RemoveTransferDestinationUseCase;
   public setSpotTransactionOverrideUseCase: SetSpotTransactionOverrideUseCase;
   public removeSpotTransactionOverrideUseCase: RemoveSpotTransactionOverrideUseCase;
+  public readonly getAdvisorMonthlyUsageUC: GetAdvisorMonthlyUsageUC;
+  public readonly purgeAdvisorRunLogUC: PurgeAdvisorRunLogUC;
 
   private readonly ledgerDb: DatabaseSync;
   private advisorUseCase: AskAdvisorUC | null = null;
@@ -299,6 +308,9 @@ export class DIContainer {
     this.ledgerPort = ledgerAdapter;
     this.fxRateLedgerPort = ledgerAdapter;
     this.priceBackfillStatusPort = new SqlitePriceBackfillStatusAdapter(this.ledgerDb);
+    const advisorAudit = composeAdvisorAuditUseCases(this.ledgerDb);
+    this.getAdvisorMonthlyUsageUC = advisorAudit.getAdvisorMonthlyUsageUC;
+    this.purgeAdvisorRunLogUC = advisorAudit.purgeAdvisorRunLogUC;
 
     // CSV Ingestion — uses Kraken as the historical price provider
     const priceProvider = new KrakenPriceProviderAdapter(this.krakenMarketDataAdapter);

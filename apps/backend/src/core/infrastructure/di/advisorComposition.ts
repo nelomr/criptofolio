@@ -1,5 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { AskAdvisorUC } from '../../application/use-cases/AskAdvisorUC.js';
+import { GetAdvisorMonthlyUsageUC } from '../../application/use-cases/GetAdvisorMonthlyUsageUC.js';
+import { PurgeAdvisorRunLogUC } from '../../application/use-cases/PurgeAdvisorRunLogUC.js';
 import type { IUserSettingsPort } from '../../domain/ports/IUserSettingsPort.js';
 import type { ICryptographyPort } from '../../domain/ports/ICryptographyPort.js';
 import type { IVaultCredentialsPort } from '../../domain/ports/IVaultCredentialsPort.js';
@@ -88,4 +90,17 @@ export function composeAskAdvisor(deps: ComposeAskAdvisorDeps): AskAdvisorUC {
     ...(deps.ollamaBaseURL !== undefined ? { ollamaBaseURL: deps.ollamaBaseURL } : {}),
   });
   return new AskAdvisorUC(advisorPort, new SqliteAdvisorRunLogAdapter(deps.ledgerDb), deps.userSettingsPort);
+}
+
+export interface AdvisorAuditUseCases {
+  readonly getAdvisorMonthlyUsageUC: GetAdvisorMonthlyUsageUC;
+  readonly purgeAdvisorRunLogUC: PurgeAdvisorRunLogUC;
+}
+
+export function composeAdvisorAuditUseCases(ledgerDb: DatabaseSync): AdvisorAuditUseCases {
+  const runLogPort = new SqliteAdvisorRunLogAdapter(ledgerDb);
+  return {
+    getAdvisorMonthlyUsageUC: new GetAdvisorMonthlyUsageUC(runLogPort),
+    purgeAdvisorRunLogUC: new PurgeAdvisorRunLogUC(runLogPort),
+  };
 }

@@ -3,10 +3,18 @@ import type { ModelWithRetries } from '@mastra/core/agent';
 import type { MastraModelConfig } from '@mastra/core/llm';
 import type { Memory } from '@mastra/memory';
 import { ToolCallFilter } from '@mastra/core/processors';
-import type { OutputProcessorOrWorkflow } from '@mastra/core/processors';
+import type { InputProcessorOrWorkflow, OutputProcessorOrWorkflow } from '@mastra/core/processors';
 import { advisorRequestContextSchema } from '../advisorRequestContext.js';
 import { createGroundingDetector } from '../guardrails/groundingDetector.js';
+import {
+  createModerationClassifierProcessor,
+  type ModerationClassifierOptions,
+} from '../guardrails/moderationClassifierProcessor.js';
 import { createDisclaimerProcessor } from '../guardrails/disclaimerProcessor.js';
+import {
+  createPromptInjectionInputGuard,
+  type PromptInjectionInputGuardOptions,
+} from '../guardrails/promptInjectionGuard.js';
 import type { buildTaxAnalystAgent } from './taxAnalyst.js';
 
 /**
@@ -24,6 +32,11 @@ data quality, and per-asset history/analytics questions. Delegate to it for any 
 Data rules: You never produce or compute a figure yourself. When relaying taxAnalyst's answer,
 preserve every figure exactly as it reported them, including any incompleteness caveat.`;
 
+export interface AdvisorGuardrailsConfig {
+  readonly promptInjection?: PromptInjectionInputGuardOptions;
+  readonly moderation?: ModerationClassifierOptions;
+}
+
 export interface AdvisorAgentConfig {
   /**
    * A single resolved model or a resolved fallback array — the adapter builds a fresh array from
@@ -32,12 +45,13 @@ export interface AdvisorAgentConfig {
   model: MastraModelConfig | ModelWithRetries[];
   memory: Memory;
   taxAnalyst: ReturnType<typeof buildTaxAnalystAgent>;
+  inputProcessors?: InputProcessorOrWorkflow[];
   /**
-   * Guardrails — defaults to a fresh grounding detector plus disclaimer
-   * processor when omitted, since every earlier construction site built `advisor`
-   * with none at all. Overridable only so a test can substitute a scripted processor.
+   * Output guardrails — defaults to `groundingDetector` -> `moderationClassifier` ->
+   * `disclaimerProcessor` in exact order. Overridable so a test can substitute a scripted processor.
    */
   outputProcessors?: OutputProcessorOrWorkflow[];
+  guardrails?: AdvisorGuardrailsConfig;
 }
 
 /**
@@ -46,12 +60,17 @@ export interface AdvisorAgentConfig {
  * primitive. Only `advisor` is constructed with `Memory` — neither `taxAnalyst` nor the
  * declared-but-inactive `investmentAnalyst` carries its own.
  *
- * `ToolCallFilter` is attached here, not on `taxAnalyst`, because it is `advisor`'s own recalled
- * history that a later turn replays. Its documented default (`exclude`/`filterAfterToolSteps` both
- * omitted) already filters only prior-turn tool-call/tool-result pairs while leaving the current
- * run's own tool calls untouched, so no explicit value is passed for either.
+ * `ToolCallFilter` runs before `createPromptInjectionInputGuard` on `inputProcessors`, and
+ * `outputProcessors` runs `groundingDetector` -> `moderationClassifier` -> `disclaimerProcessor`.
  */
-export function buildAdvisorAgent({ model, memory, taxAnalyst, outputProcessors }: AdvisorAgentConfig) {
+export function buildAdvisorAgent({
+  model,
+  memory,
+  taxAnalyst,
+  inputProcessors,
+  outputProcessors,
+  guardrails,
+}: AdvisorAgentConfig) {
   return new Agent({
     id: 'advisor',
     name: 'advisor',
@@ -61,7 +80,14 @@ export function buildAdvisorAgent({ model, memory, taxAnalyst, outputProcessors 
     model,
     memory,
     agents: { taxAnalyst },
-    inputProcessors: [new ToolCallFilter({ preserveModelOutput: true })],
-    outputProcessors: outputProcessors ?? [createGroundingDetector(), createDisclaimerProcessor()],
+    inputProcessors: inputProcessors ?? [
+      new ToolCallFilter({ preserveModelOutput: true }),
+      createPromptInjectionInputGuard(guardrails?.promptInjection),
+    ],
+    outputProcessors: outputProcessors ?? [
+      createGroundingDetector(),
+      createModerationClassifierProcessor(guardrails?.moderation),
+      createDisclaimerProcessor(),
+    ],
   });
 }

@@ -144,6 +144,9 @@ describe('executionProfilesSchema', () => {
         fiscal_integrity_rows: 4000,
         token_lots: 4000,
       }),
+      moderationEnabled: true,
+      promptInjectionEnabled: true,
+      piiRedactionEnabled: true,
     });
     expect(Object.keys(defaults.metered.toolBudgets).sort()).toEqual([...ADVISOR_TOOL_NAMES].sort());
     expect(defaults.local).toEqual({
@@ -152,6 +155,9 @@ describe('executionProfilesSchema', () => {
       topNHoldings: 50,
       lotsPageSize: 100,
       rowsPageSize: 100,
+      moderationEnabled: true,
+      promptInjectionEnabled: true,
+      piiRedactionEnabled: false,
     });
   });
 });

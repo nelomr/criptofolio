@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { createOllama } from 'ollama-ai-provider-v2';
+import type { MastraModelConfig } from '@mastra/core/llm';
 import { RequestContext } from '@mastra/core/request-context';
 import type { Memory } from '@mastra/memory';
 import type { AdvisorToolName } from '@criptofolio/shared-types';
@@ -11,7 +13,8 @@ import type { ICryptographyPort } from '../../domain/ports/ICryptographyPort.js'
 import type { IVaultCredentialsPort } from '../../domain/ports/IVaultCredentialsPort.js';
 import { resolveChainForRequest } from './models/resolveChainForRequest.js';
 import { readExecutionProfiles } from './models/executionProfilesSettings.js';
-import { buildModelChainConfig } from './models/buildModelChainConfig.js';
+import { buildModelChainConfig, type ModelChainConfigEntry } from './models/buildModelChainConfig.js';
+import type { ResolvedChainEntry } from './models/resolvedChainEntry.js';
 import { resolveToolBudget, resolveRunBudget } from './models/resolveToolBudget.js';
 import type { ResolvedExecutionProfile } from './models/resolveExecutionProfile.js';
 import { createRunBudgetTracker, type RunBudgetTracker } from './tools/enforceBudget.js';
@@ -23,6 +26,76 @@ import { streamWithAdvisor } from './agents/runAdvisor.js';
 import type { AdvisorRequestContextValues } from './advisorRequestContext.js';
 import { bffLogger } from '../../utils/logger.js';
 import { isStreamChunkLike, applyChunk, freezeReceipt } from './mastraChunk.js';
+
+const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434/api';
+
+interface AuxiliaryModelSelection {
+  readonly model: MastraModelConfig;
+  readonly providerOptions?: { ollama: { options: { num_ctx: number } } };
+}
+
+function toAuxiliarySelection(configEntry: ModelChainConfigEntry): AuxiliaryModelSelection {
+  return configEntry.kind === 'local-daemon'
+    ? { model: configEntry.model, providerOptions: configEntry.providerOptions }
+    : { model: configEntry.model };
+}
+
+function resolveModerationSelection(
+  entries: readonly ResolvedChainEntry[],
+  modelConfig: readonly ModelChainConfigEntry[],
+  primaryConfig: ModelChainConfigEntry,
+  primaryEntry: ResolvedChainEntry,
+  moderationModelId: string | undefined,
+  ollamaBaseURL: string | undefined,
+): AuxiliaryModelSelection {
+  if (moderationModelId === undefined) {
+    return toAuxiliarySelection(primaryConfig);
+  }
+
+  const matchedIndex = entries.findIndex(
+    (entry) => entry.modelId === moderationModelId || `${entry.providerId}/${entry.modelId}` === moderationModelId,
+  );
+  if (matchedIndex >= 0) {
+    const matchedConfig = modelConfig[matchedIndex];
+    if (matchedConfig !== undefined) {
+      return toAuxiliarySelection(matchedConfig);
+    }
+  }
+
+  const baseURL = ollamaBaseURL ?? DEFAULT_OLLAMA_BASE_URL;
+  const slashIndex = moderationModelId.indexOf('/');
+  if (slashIndex > 0) {
+    const prefixProvider = moderationModelId.slice(0, slashIndex);
+    const subModelId = moderationModelId.slice(slashIndex + 1);
+    if (prefixProvider === 'ollama' && subModelId.length > 0) {
+      return {
+        model: createOllama({ baseURL })(subModelId),
+        ...(primaryConfig.kind === 'local-daemon' ? { providerOptions: primaryConfig.providerOptions } : {}),
+      };
+    }
+    const credentialedMatch = entries.find((entry) => entry.providerId === prefixProvider && 'apiKey' in entry);
+    if (credentialedMatch !== undefined && 'apiKey' in credentialedMatch && subModelId.length > 0) {
+      return {
+        model: { id: `${credentialedMatch.providerId}/${subModelId}`, apiKey: credentialedMatch.apiKey },
+      };
+    }
+  }
+
+  if (primaryEntry.providerId === 'ollama') {
+    return {
+      model: createOllama({ baseURL })(moderationModelId),
+      ...(primaryConfig.kind === 'local-daemon' ? { providerOptions: primaryConfig.providerOptions } : {}),
+    };
+  }
+
+  if ('apiKey' in primaryEntry) {
+    return {
+      model: { id: `${primaryEntry.providerId}/${moderationModelId}`, apiKey: primaryEntry.apiKey },
+    };
+  }
+
+  return toAuxiliarySelection(primaryConfig);
+}
 
 export interface MastraAdvisorAdapterDeps {
   userSettingsPort: IUserSettingsPort;
@@ -119,10 +192,10 @@ function buildToolConfigs(
  * run.
  *
  * A fresh `taxAnalyst`/`advisor` `Agent` pair is built per call, because the resolved model chain,
- * tool budgets, and `RunBudgetTracker` are all per-request facts — `Agent` construction
- * itself does no I/O, so this costs nothing beyond object allocation. The one thing that is *not*
- * rebuilt per call is `Memory` (constructor-injected): it owns the durable `ai-advisor.db`
- * connection and must be shared across every run.
+ * tool budgets, safety guardrails, and `RunBudgetTracker` are all per-request facts — `Agent`
+ * construction itself does no I/O, so this costs nothing beyond object allocation. The one thing
+ * that is *not* rebuilt per call is `Memory` (constructor-injected): it owns the durable
+ * `ai-advisor.db` connection and must be shared across every run.
  */
 export class MastraAdvisorAdapter implements IAdvisorPort {
   private readonly deps: MastraAdvisorAdapterDeps;
@@ -156,12 +229,10 @@ export class MastraAdvisorAdapter implements IAdvisorPort {
     }
 
     const { entries, executionProfile } = resolution;
-    if (entries.length === 0) {
-      // Defensive only: `resolveChainForRequest`'s own contract never returns `ready` with an empty
-      // chain — this guards the `entries[0]` read below from ever silently reading `undefined`.
+    const primaryEntry = entries[0];
+    if (primaryEntry === undefined) {
       throw new Error('resolveChainForRequest returned a ready resolution with an empty chain');
     }
-    const primaryEntry = entries[0];
     draft.executionProfile = executionProfile.runProfile;
     draft.maxSteps = executionProfile.settings.maxSteps;
 
@@ -172,18 +243,57 @@ export class MastraAdvisorAdapter implements IAdvisorPort {
       executionProfile.kind,
     );
     const modelConfig = buildModelChainConfig(entries, this.deps.ollamaBaseURL);
+    const primaryModelConfig = modelConfig[0];
+    if (primaryModelConfig === undefined) {
+      throw new Error('buildModelChainConfig returned an empty configuration');
+    }
 
-    const taxAnalyst = buildTaxAnalystAgent(tools, modelConfig, executionProfile.kind);
-    // `buildAdvisorAgent` wires a grounding detector + disclaimer processor by default.
-    const advisor = buildAdvisorAgent({ model: modelConfig, memory: this.deps.memory, taxAnalyst });
+    const promptInjectionEnabled = executionProfile.settings.promptInjectionEnabled ?? true;
+    const moderationEnabled = executionProfile.settings.moderationEnabled ?? true;
+    const piiRedactionEnabled =
+      executionProfile.settings.piiRedactionEnabled ?? executionProfile.runProfile !== 'local';
+
+    const primaryAuxiliary = toAuxiliarySelection(primaryModelConfig);
+    const moderationAuxiliary = resolveModerationSelection(
+      entries,
+      modelConfig,
+      primaryModelConfig,
+      primaryEntry,
+      executionProfile.settings.moderationModelId,
+      this.deps.ollamaBaseURL,
+    );
+
+    const taxAnalyst = buildTaxAnalystAgent(tools, modelConfig, executionProfile.kind, {
+      promptInjectionEnabled,
+      piiRedactionEnabled,
+    });
+    const advisor = buildAdvisorAgent({
+      model: modelConfig,
+      memory: this.deps.memory,
+      taxAnalyst,
+      guardrails: {
+        promptInjection: {
+          enabled: promptInjectionEnabled,
+          model: primaryAuxiliary.model,
+          ...(primaryAuxiliary.providerOptions !== undefined
+            ? { providerOptions: primaryAuxiliary.providerOptions }
+            : {}),
+        },
+        moderation: {
+          enabled: moderationEnabled,
+          model: moderationAuxiliary.model,
+          ...(moderationAuxiliary.providerOptions !== undefined
+            ? { providerOptions: moderationAuxiliary.providerOptions }
+            : {}),
+        },
+      },
+    });
 
     const requestContext = new RequestContext<AdvisorRequestContextValues>([
       ['locale', request.locale],
       ['baseCurrency', request.baseCurrency],
     ]);
 
-    // Cancellation is expressed by the consumer ceasing to iterate; this is the one thing that
-    // actually tears down the underlying provider call when that happens.
     const abortController = new AbortController();
     try {
       const output = await streamWithAdvisor(advisor, request.message, {

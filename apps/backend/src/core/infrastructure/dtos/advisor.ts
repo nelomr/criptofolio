@@ -1,11 +1,15 @@
 import { z } from 'zod';
 import {
   advisorStreamEventSchema,
+  advisorMonthlyUsageSchema,
+  advisorAuditPurgeResponseSchema,
   modelChainSchema,
   modelChainEntrySchema,
   ADVISOR_FAILURE_CODES,
   AI_PROVIDER_IDS,
   type AdvisorStreamEvent,
+  type AdvisorMonthlyUsage,
+  type AdvisorAuditPurgeResponse,
 } from '@criptofolio/shared-types';
 import type { AdvisorEvent } from '../../domain/models/AdvisorEvent.js';
 
@@ -140,3 +144,10 @@ export const advisorAnswerSchema = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('failed'), code: z.enum(ADVISOR_FAILURE_CODES) }),
 ]);
 export type AdvisorAnswer = z.infer<typeof advisorAnswerSchema>;
+
+export {
+  advisorMonthlyUsageSchema,
+  advisorAuditPurgeResponseSchema,
+  type AdvisorMonthlyUsage,
+  type AdvisorAuditPurgeResponse,
+};

@@ -2,7 +2,11 @@ import { useMutation, useQueryCache } from '@pinia/colada'
 import { inject } from 'vue'
 import type { ExecutionProfiles, ModelChain } from '@criptofolio/shared-types'
 import { ADVISOR_PORT_KEY } from '@/core/injectionKeys'
-import { ADVISOR_CONFIG_KEY, ADVISOR_EXECUTION_PROFILES_KEY } from './useAdvisorQueries'
+import {
+  ADVISOR_CONFIG_KEY,
+  ADVISOR_EXECUTION_PROFILES_KEY,
+  ADVISOR_MONTHLY_USAGE_KEY,
+} from './useAdvisorQueries'
 
 function injectAdvisorPort() {
   const port = inject(ADVISOR_PORT_KEY)
@@ -31,5 +35,15 @@ export function useSetExecutionProfilesMutation() {
   return useMutation({
     mutation: (profiles: ExecutionProfiles) => port.setExecutionProfiles(profiles),
     onSuccess: () => queryCache.invalidateQueries({ key: ADVISOR_EXECUTION_PROFILES_KEY }),
+  })
+}
+
+export function usePurgeAdvisorRunsMutation() {
+  const port = injectAdvisorPort()
+  const queryCache = useQueryCache()
+
+  return useMutation({
+    mutation: () => port.purgeRuns(),
+    onSuccess: () => queryCache.invalidateQueries({ key: ADVISOR_MONTHLY_USAGE_KEY }),
   })
 }

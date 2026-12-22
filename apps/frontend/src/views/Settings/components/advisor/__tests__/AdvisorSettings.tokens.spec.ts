@@ -43,6 +43,7 @@ describe('AI advisor settings section: design system', () => {
     expect(names.some((path) => path.endsWith('AdvisorSettings.vue'))).toBe(true)
     expect(names.some((path) => path.endsWith('ModelChainEditor.vue'))).toBe(true)
     expect(names.some((path) => path.endsWith('ExecutionProfilesEditor.vue'))).toBe(true)
+    expect(names.some((path) => path.endsWith('AdvisorAuditSection.vue'))).toBe(true)
   })
 
   it('resolves every colour, surface and shadow class to a DESIGN.md token', () => {

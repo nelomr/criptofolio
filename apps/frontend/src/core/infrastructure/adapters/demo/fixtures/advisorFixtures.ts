@@ -1,5 +1,6 @@
 import {
   defaultExecutionProfiles,
+  type AdvisorMonthlyUsageRow,
   type AdvisorToolName,
   type ExecutionProfiles,
   type ModelChain,
@@ -64,6 +65,39 @@ export function createInitialAdvisorConfig(
 
 export function createInitialExecutionProfiles(): ExecutionProfiles {
   return structuredClone(defaultExecutionProfiles())
+}
+
+export function createInitialAdvisorMonthlyUsage(): AdvisorMonthlyUsageRow[] {
+  return [
+    {
+      month: '2026-12',
+      providerId: 'anthropic',
+      runCount: 14,
+      inputTokens: 48200,
+      outputTokens: 12950,
+    },
+    {
+      month: '2026-12',
+      providerId: 'openai',
+      runCount: 6,
+      inputTokens: 19400,
+      outputTokens: 5120,
+    },
+    {
+      month: '2026-11',
+      providerId: 'anthropic',
+      runCount: 11,
+      inputTokens: 36800,
+      outputTokens: 9640,
+    },
+    {
+      month: '2026-11',
+      providerId: 'ollama',
+      runCount: 9,
+      inputTokens: 24100,
+      outputTokens: 6830,
+    },
+  ]
 }
 
 export const DEMO_ADVISOR_SCRIPTS: readonly DemoAdvisorScript[] = [

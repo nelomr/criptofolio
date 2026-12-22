@@ -81,8 +81,9 @@ describe('AI advisor settings section: data access', () => {
     expect(source).toContain('useMutation')
     expect(source).toContain('setModelChain')
     expect(source).toContain('setExecutionProfiles')
+    expect(source).toContain('purgeRuns')
     for (const [path, component] of Object.entries(featureSources)) {
-      expect(component, path).not.toMatch(/port\.(setModelChain|setExecutionProfiles|getConfig|getExecutionProfiles)/)
+      expect(component, path).not.toMatch(/port\.(setModelChain|setExecutionProfiles|getConfig|getExecutionProfiles|getMonthlyUsage|purgeRuns)/)
       expect(component, path).not.toMatch(/\bfetch\(|axios/)
     }
   })

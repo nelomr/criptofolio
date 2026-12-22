@@ -114,4 +114,85 @@ describe('executionProfilesSettings', () => {
       expect(await settings.getSetting(EXECUTION_PROFILES_SETTINGS_KEY)).toBe(before);
     });
   });
+
+  describe('a legacy row stored before guardrail safety fields existed', () => {
+    function legacyRowWithoutSafetyFields() {
+      const defaults = defaultExecutionProfiles();
+      const {
+        moderationEnabled: _mMod,
+        moderationModelId: _mModModel,
+        promptInjectionEnabled: _mPi,
+        piiRedactionEnabled: _mPii,
+        ...legacyMetered
+      } = defaults.metered;
+      const {
+        moderationEnabled: _lMod,
+        moderationModelId: _lModModel,
+        promptInjectionEnabled: _lPi,
+        piiRedactionEnabled: _lPii,
+        ...legacyLocal
+      } = defaults.local;
+      return { metered: legacyMetered, local: legacyLocal };
+    }
+
+    it('transparently upgrades with safety defaults (piiRedactionEnabled true on metered, false on local, moderationModelId undefined)', async () => {
+      await settings.setSetting(EXECUTION_PROFILES_SETTINGS_KEY, JSON.stringify(legacyRowWithoutSafetyFields()));
+
+      const read = await readExecutionProfiles(settings);
+
+      expect(read.metered.moderationEnabled).toBe(true);
+      expect(read.metered.moderationModelId).toBeUndefined();
+      expect(read.metered.promptInjectionEnabled).toBe(true);
+      expect(read.metered.piiRedactionEnabled).toBe(true);
+
+      expect(read.local.moderationEnabled).toBe(true);
+      expect(read.local.moderationModelId).toBeUndefined();
+      expect(read.local.promptInjectionEnabled).toBe(true);
+      expect(read.local.piiRedactionEnabled).toBe(false);
+    });
+
+    it('preserves explicit stored safety overrides including false booleans and custom moderationModelId', async () => {
+      const legacy = legacyRowWithoutSafetyFields();
+      await settings.setSetting(
+        EXECUTION_PROFILES_SETTINGS_KEY,
+        JSON.stringify({
+          metered: {
+            ...legacy.metered,
+            moderationEnabled: false,
+            moderationModelId: 'gpt-4.1-nano',
+            promptInjectionEnabled: false,
+            piiRedactionEnabled: false,
+          },
+          local: {
+            ...legacy.local,
+            moderationModelId: 'llama3.2:3b',
+            piiRedactionEnabled: true,
+          },
+        }),
+      );
+
+      const read = await readExecutionProfiles(settings);
+
+      expect(read.metered.moderationEnabled).toBe(false);
+      expect(read.metered.moderationModelId).toBe('gpt-4.1-nano');
+      expect(read.metered.promptInjectionEnabled).toBe(false);
+      expect(read.metered.piiRedactionEnabled).toBe(false);
+
+      expect(read.local.moderationEnabled).toBe(true);
+      expect(read.local.moderationModelId).toBe('llama3.2:3b');
+      expect(read.local.promptInjectionEnabled).toBe(true);
+      expect(read.local.piiRedactionEnabled).toBe(true);
+    });
+
+    it('still rejects a corrupted row missing required core fields instead of patching them from defaults', async () => {
+      const legacy = legacyRowWithoutSafetyFields();
+      const { maxSteps: _omitted, ...corruptedLocal } = legacy.local;
+      await settings.setSetting(
+        EXECUTION_PROFILES_SETTINGS_KEY,
+        JSON.stringify({ metered: legacy.metered, local: corruptedLocal }),
+      );
+
+      await expect(readExecutionProfiles(settings)).rejects.toThrow();
+    });
+  });
 });

@@ -354,6 +354,13 @@ const toolBudgetsSchema = z.object(
   >,
 );
 
+const profileSafetyFields = {
+  moderationEnabled: z.boolean().optional(),
+  moderationModelId: z.string().min(1).optional(),
+  promptInjectionEnabled: z.boolean().optional(),
+  piiRedactionEnabled: z.boolean().optional(),
+};
+
 const meteredProfileSchema = z.object({
   maxSteps: z.number().int().positive().max(MAX_STEPS_CEILING),
   lastMessages: z.number().int().positive().max(LAST_MESSAGES_CEILING),
@@ -361,6 +368,7 @@ const meteredProfileSchema = z.object({
   lotsPageSize: z.number().int().positive().max(PAGE_SIZE_CEILING),
   rowsPageSize: z.number().int().positive().max(PAGE_SIZE_CEILING),
   toolBudgets: toolBudgetsSchema,
+  ...profileSafetyFields,
 });
 
 const localProfileSchema = z.object({
@@ -369,6 +377,7 @@ const localProfileSchema = z.object({
   topNHoldings: z.number().int().positive(),
   lotsPageSize: z.number().int().positive().max(PAGE_SIZE_CEILING),
   rowsPageSize: z.number().int().positive().max(PAGE_SIZE_CEILING),
+  ...profileSafetyFields,
 });
 
 export const executionProfilesSchema = z.object({
@@ -406,6 +415,9 @@ export function defaultExecutionProfiles(): ExecutionProfiles {
       lotsPageSize: 20,
       rowsPageSize: 25,
       toolBudgets: { ...METERED_TOOL_BUDGETS },
+      moderationEnabled: true,
+      promptInjectionEnabled: true,
+      piiRedactionEnabled: true,
     },
     local: {
       maxSteps: 15,
@@ -413,6 +425,38 @@ export function defaultExecutionProfiles(): ExecutionProfiles {
       topNHoldings: 50,
       lotsPageSize: 100,
       rowsPageSize: 100,
+      moderationEnabled: true,
+      promptInjectionEnabled: true,
+      piiRedactionEnabled: false,
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Audit usage & purge contracts (content-free aggregates over ai_advisor_runs)
+// ---------------------------------------------------------------------------
+
+export const advisorMonthlyUsageRowSchema = z
+  .object({
+    month: z.string().regex(/^\d{4}-\d{2}$/),
+    providerId: z.enum(AI_PROVIDER_IDS).nullable(),
+    runCount: z.number().int().nonnegative(),
+    inputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+  })
+  .strict();
+export type AdvisorMonthlyUsageRow = z.infer<typeof advisorMonthlyUsageRowSchema>;
+
+export const advisorMonthlyUsageSchema = z
+  .object({
+    months: z.array(advisorMonthlyUsageRowSchema),
+  })
+  .strict();
+export type AdvisorMonthlyUsage = z.infer<typeof advisorMonthlyUsageSchema>;
+
+export const advisorAuditPurgeResponseSchema = z
+  .object({
+    deletedCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type AdvisorAuditPurgeResponse = z.infer<typeof advisorAuditPurgeResponseSchema>;

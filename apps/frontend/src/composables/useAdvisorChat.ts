@@ -149,6 +149,7 @@ export function useAdvisorChat(port: IAdvisorPort) {
         return true
       case 'refused':
         threadId.value = event.threadId
+        turn.answer = ''
         turn.outcome = {
           kind: 'refused',
           threadId: event.threadId,

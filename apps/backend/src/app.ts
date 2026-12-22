@@ -22,6 +22,8 @@ app.use('/*', cors());
 // here would open the advisor database and the ledger for any process that merely imports `app`.
 const advisorRouteDeps: AdvisorRouteDeps = {
   askAdvisorUC: { execute: (input) => container.askAdvisorUC.execute(input) },
+  getAdvisorMonthlyUsageUC: { execute: () => container.getAdvisorMonthlyUsageUC.execute() },
+  purgeAdvisorRunLogUC: { execute: () => container.purgeAdvisorRunLogUC.execute() },
   get userSettingsPort() {
     return container.userSettingsPort;
   },

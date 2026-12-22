@@ -1,12 +1,18 @@
 import { describe, it, expect, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { createApp } from 'vue'
+import { createApp, defineComponent } from 'vue'
 import { PiniaColada } from '@pinia/colada'
 import { defaultExecutionProfiles } from '@criptofolio/shared-types'
 import { ADVISOR_PORT_KEY } from '@/core/injectionKeys'
 import type { IAdvisorPort } from '@/core/domain/ports/IAdvisorPort'
 import type { AdvisorConfig } from '@/core/domain/models/AdvisorEntities'
-import { useAdvisorConfigQuery, useAdvisorExecutionProfilesQuery } from '../queries/useAdvisorQueries'
+import {
+  useAdvisorConfigQuery,
+  useAdvisorExecutionProfilesQuery,
+  useAdvisorMonthlyUsageQuery,
+} from '../queries/useAdvisorQueries'
+import { usePurgeAdvisorRunsMutation } from '../queries/useAdvisorMutations'
 import queriesSource from '../queries/useAdvisorQueries.ts?raw'
 import chatSource from '../useAdvisorChat.ts?raw'
 
@@ -23,6 +29,12 @@ function createPort() {
   const getExecutionProfiles = vi
     .fn<IAdvisorPort['getExecutionProfiles']>()
     .mockResolvedValue(defaultExecutionProfiles())
+  const getMonthlyUsage = vi
+    .fn<IAdvisorPort['getMonthlyUsage']>()
+    .mockResolvedValue({ months: [] })
+  const purgeRuns = vi
+    .fn<IAdvisorPort['purgeRuns']>()
+    .mockResolvedValue({ deletedCount: 4 })
   const ask = vi.fn<IAdvisorPort['ask']>()
   const port: IAdvisorPort = {
     ask,
@@ -30,8 +42,10 @@ function createPort() {
     getExecutionProfiles,
     setModelChain: vi.fn<IAdvisorPort['setModelChain']>(),
     setExecutionProfiles: vi.fn<IAdvisorPort['setExecutionProfiles']>(),
+    getMonthlyUsage,
+    purgeRuns,
   }
-  return { port, getConfig, getExecutionProfiles, ask }
+  return { port, getConfig, getExecutionProfiles, getMonthlyUsage, purgeRuns, ask }
 }
 
 function setup() {
@@ -75,6 +89,40 @@ describe('advisor Pinia Colada queries', () => {
     app.use(PiniaColada)
 
     expect(() => app.runWithContext(() => useAdvisorConfigQuery())).toThrow(/ADVISOR_PORT_KEY/)
+  })
+
+  it('fetches monthly usage and invalidates it after purging runs', async () => {
+    const { port, getMonthlyUsage, purgeRuns } = createPort()
+    getMonthlyUsage
+      .mockResolvedValueOnce({
+        months: [{ month: '2026-12', providerId: 'openai', runCount: 4, inputTokens: 800, outputTokens: 200 }],
+      })
+      .mockResolvedValueOnce({ months: [] })
+
+    let usageQuery: ReturnType<typeof useAdvisorMonthlyUsageQuery> | undefined
+    let purgeMutation: ReturnType<typeof usePurgeAdvisorRunsMutation> | undefined
+    const Harness = defineComponent({
+      setup() {
+        usageQuery = useAdvisorMonthlyUsageQuery()
+        purgeMutation = usePurgeAdvisorRunsMutation()
+        return () => null
+      },
+    })
+    const wrapper = mount(Harness, {
+      global: {
+        plugins: [createPinia(), PiniaColada, (app) => app.provide(ADVISOR_PORT_KEY, port)],
+      },
+    })
+    await flushPromises()
+    expect(usageQuery?.data.value?.months).toHaveLength(1)
+
+    const result = await purgeMutation!.mutateAsync()
+    await flushPromises()
+    expect(result).toEqual({ deletedCount: 4 })
+    expect(purgeRuns).toHaveBeenCalledTimes(1)
+    expect(usageQuery?.data.value?.months).toEqual([])
+    expect(getMonthlyUsage).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('never wraps the token stream in a query', async () => {

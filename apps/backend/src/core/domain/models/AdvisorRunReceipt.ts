@@ -93,3 +93,17 @@ export type AdvisorRunOutcome =
   | { readonly kind: 'refused'; readonly reason: string }
   | { readonly kind: 'failed'; readonly code: AdvisorFailureCode }
   | { readonly kind: 'aborted' };
+
+/** Monthly per-provider aggregate over `ai_advisor_runs` (content-free). */
+export interface AdvisorMonthlyUsageRow {
+  readonly month: string;
+  readonly providerId: AiProviderId | null;
+  readonly runCount: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
+
+/** Result of purging the AI advisor audit log (`ai_advisor_runs` only). */
+export interface AdvisorRunLogPurgeResult {
+  readonly deletedCount: number;
+}

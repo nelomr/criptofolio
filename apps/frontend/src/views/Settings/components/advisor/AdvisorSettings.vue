@@ -7,6 +7,7 @@ import { useI18n } from '@/composables/useI18n'
 import { localContextWindows } from './advisorSettingsModel'
 import { useExecutionProfilesEditor } from './composables/useExecutionProfilesEditor'
 import { useModelChainEditor } from './composables/useModelChainEditor'
+import AdvisorAuditSection from './AdvisorAuditSection.vue'
 import ExecutionProfilesEditor from './ExecutionProfilesEditor.vue'
 import ModelChainEditor from './ModelChainEditor.vue'
 
@@ -72,6 +73,7 @@ const failed = computed(() => !loaded.value && (config.status.value === 'error' 
           @reset="profilesEditor.resetSelected"
           @save="profilesEditor.save"
         />
+        <AdvisorAuditSection />
       </div>
     </CardContent>
   </Card>

@@ -38,6 +38,8 @@ export function createSettingsPort(
     setExecutionProfiles: vi
       .fn<IAdvisorPort['setExecutionProfiles']>()
       .mockImplementation((next) => Promise.resolve(next)),
+    getMonthlyUsage: vi.fn<IAdvisorPort['getMonthlyUsage']>().mockResolvedValue({ months: [] }),
+    purgeRuns: vi.fn<IAdvisorPort['purgeRuns']>().mockResolvedValue({ deletedCount: 0 }),
   }
   return port
 }

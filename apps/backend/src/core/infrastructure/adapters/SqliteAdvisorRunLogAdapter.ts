@@ -1,9 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { AiProviderId } from '@criptofolio/shared-types';
 import type { IAdvisorRunLogPort } from '../../domain/ports/IAdvisorRunLogPort.js';
 import type {
   AdvisorRunReceipt,
   AdvisorRunReceiptDraft,
   AdvisorRunOutcome,
+  AdvisorMonthlyUsageRow,
+  AdvisorRunLogPurgeResult,
 } from '../../domain/models/AdvisorRunReceipt.js';
 
 /**
@@ -96,5 +99,41 @@ export class SqliteAdvisorRunLogAdapter implements IAdvisorRunLogPort {
         execution.stepsUsed,
         execution.maxSteps,
       );
+  }
+
+  public async getMonthlyUsage(): Promise<AdvisorMonthlyUsageRow[]> {
+    const rows = this.db
+      .prepare(
+        `
+      SELECT
+        substr(started_at, 1, 7) AS month,
+        provider_id,
+        COUNT(*) AS run_count,
+        COALESCE(SUM(input_tokens), 0) AS input_tokens,
+        COALESCE(SUM(output_tokens), 0) AS output_tokens
+      FROM ai_advisor_runs
+      GROUP BY substr(started_at, 1, 7), provider_id
+    `,
+      )
+      .all() as Array<{
+      month: string;
+      provider_id: string | null;
+      run_count: number | bigint;
+      input_tokens: number | bigint;
+      output_tokens: number | bigint;
+    }>;
+
+    return rows.map((row) => ({
+      month: row.month,
+      providerId: (row.provider_id as AiProviderId | null) ?? null,
+      runCount: Number(row.run_count),
+      inputTokens: Number(row.input_tokens),
+      outputTokens: Number(row.output_tokens),
+    }));
+  }
+
+  public async purgeRuns(): Promise<AdvisorRunLogPurgeResult> {
+    const result = this.db.prepare('DELETE FROM ai_advisor_runs').run();
+    return { deletedCount: Number(result.changes) };
   }
 }

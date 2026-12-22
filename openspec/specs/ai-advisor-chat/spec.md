@@ -224,3 +224,50 @@ The chat SHALL render a distinct state for each of: empty conversation, streamin
 - **WHEN** `tool-start` and `tool-result` frames arrive for a `callId`
 - **THEN** the panel shows that tool as running and then as finished, keyed by `callId`
 
+
+### Requirement: Post-Hoc Refusal Clears And Hides Streamed Answer
+
+The chat client SHALL continue streaming `token` frames incrementally without pre-buffering or altering `advisorStreamEventSchema`. When a terminal `refused` frame arrives after streamed tokens, `useAdvisorChat` SHALL clear `turn.answer` to `''`, and `AdvisorTurn` SHALL hide `data-testid="advisor-answer"` whenever `turn.outcome.kind === 'refused'`, ensuring withheld prose never appears above `AdvisorOutcome`. User-aborted runs SHALL continue preserving partial streamed text.
+
+#### Scenario: Post-stream refusal removes streamed tokens from the DOM
+- **GIVEN** a turn rendering streamed `token` frames in `data-testid="advisor-answer"`
+- **WHEN** a terminal `refused` SSE frame arrives
+- **THEN** `turn.answer` MUST reset to `''`, `data-testid="advisor-answer"` MUST be hidden, and `AdvisorOutcome` MUST render the refusal state and reformulation chip
+
+#### Scenario: Aborted stream preserves partial answer
+- **GIVEN** a turn with streamed `token` frames
+- **WHEN** the user cancels mid-stream
+- **THEN** `data-testid="advisor-answer"` MUST keep the partial text alongside the aborted indicator
+
+### Requirement: Audit Monthly Usage And Purge HTTP Contract
+
+The backend SHALL expose `GET /api/advisor/usage` (monthly per-provider aggregates: `month`, `providerId`, `runCount`, `inputTokens`, `outputTokens`, sorted newest month first then `providerId` ascending) and `DELETE /api/advisor/runs` (purging `ai_advisor_runs` and returning `{ deletedCount }`). Routes SHALL delegate strictly to `GetAdvisorMonthlyUsageUC` and `PurgeAdvisorRunLogUC`, validate payloads via shared Zod schemas in `packages/shared-types`, and NEVER store or return conversation content or refusal reasons.
+
+#### Scenario: Monthly usage endpoint returns content-free aggregates
+- **GIVEN** persisted `ai_advisor_runs` rows across months and providers
+- **WHEN** `GET /api/advisor/usage` is called
+- **THEN** the response MUST pass the shared Zod schema, return deterministically sorted per-provider counts, and contain zero prompt, completion, or refusal-reason fields
+
+#### Scenario: Purge endpoint clears audit rows without affecting ledger data
+- **GIVEN** `N` rows in `ai_advisor_runs` alongside financial ledger records
+- **WHEN** `DELETE /api/advisor/runs` is called
+- **THEN** it MUST return `{ deletedCount: N }`, subsequent `GET /api/advisor/usage` MUST return empty rows, and ledger tables MUST remain untouched
+
+### Requirement: Advisor Audit Settings Section With Static Demo Parity
+
+`AdvisorSettings.vue` SHALL render `AdvisorAuditSection.vue` via `IAdvisorPort` (`RestAdvisorAdapter` and Pinia Colada query/mutation composables) to display monthly per-provider usage and gate audit purge behind a shadcn-vue `AlertDialog`. Numeric counts SHALL use JetBrains Mono (`font-mono tabular-nums`); UI SHALL use shadcn-vue primitives and `DESIGN.md` tokens only, zero resting `--brand`, zero UI emoji, and symmetric `en`/`es` i18n keys. Request failures SHALL surface a controlled error state without hiding controls. Static demo mode (`DemoAdvisorAdapter`, `DemoSessionState`, `advisorFixtures.ts`) SHALL provide full usage and in-memory purge parity.
+
+#### Scenario: Audit settings uses tabular mono, zero resting brand, and AlertDialog confirmation
+- **GIVEN** Advisor Settings renders recorded usage rows
+- **WHEN** the user clicks purge and confirms in `AlertDialog`
+- **THEN** numeric counts MUST use `font-mono tabular-nums`, resting `--brand` MUST be `0`, `DELETE /api/advisor/runs` MUST run only after confirmation, and usage MUST refresh to empty
+
+#### Scenario: Cancelling purge or encountering an error preserves control safety
+- **GIVEN** the purge `AlertDialog` is open or a purge request fails
+- **WHEN** the user cancels or the mutation errors
+- **THEN** cancelling MUST NOT call `DELETE /api/advisor/runs`, and a failed request MUST surface an error alert while keeping the UI operable
+
+#### Scenario: Static demo mode supports usage display and purge
+- **GIVEN** the app runs in static demo mode via `DemoAdvisorAdapter`
+- **WHEN** the user inspects `AdvisorAuditSection.vue` and confirms purge
+- **THEN** fixture usage rows MUST render initially, purge MUST clear `DemoSessionState` audit rows returning `{ deletedCount }`, and the view MUST show the empty state with zero network calls

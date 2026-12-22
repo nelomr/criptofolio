@@ -1,5 +1,9 @@
 import { Money, type FiatCurrency } from '@criptofolio/core-domain'
 import type {
+  AdvisorAuditPurgeResponse,
+  AdvisorMonthlyUsage,
+  AdvisorMonthlyUsageRow,
+  AiProviderId,
   AssetPrice,
   ExecutionProfiles,
   GlobalMarketMetrics,
@@ -37,6 +41,7 @@ import type { TransferDestinationInput } from '@/core/domain/ports/ITaxPort'
 import type { VaultStatusResponse } from '@/core/domain/ports/IVaultPort'
 import {
   createInitialAdvisorConfig,
+  createInitialAdvisorMonthlyUsage,
   createInitialExecutionProfiles,
   type DemoLocale,
 } from './fixtures/advisorFixtures'
@@ -151,6 +156,7 @@ export class DemoSessionState {
   public selectableAccounts: SelectableAccountEntity[]
   public advisorConfig: AdvisorConfig
   public executionProfiles: ExecutionProfiles
+  public advisorMonthlyUsage: AdvisorMonthlyUsageRow[]
   public exchangeRates: Record<string, ExchangeRateRecord>
   public lastRebuildAt: string
 
@@ -185,6 +191,7 @@ export class DemoSessionState {
     this.selectableAccounts = []
     this.advisorConfig = { chain: [], providers: [] }
     this.executionProfiles = createInitialExecutionProfiles()
+    this.advisorMonthlyUsage = []
     this.exchangeRates = {}
     this.lastRebuildAt = INITIAL_REBUILD_AT
     this.baselineSpotByHash = new Map()
@@ -218,6 +225,7 @@ export class DemoSessionState {
       createInitialAdvisorConfig(this.vaultUnlocked, this.configuredServices),
     )
     this.executionProfiles = structuredClone(createInitialExecutionProfiles())
+    this.advisorMonthlyUsage = structuredClone(createInitialAdvisorMonthlyUsage())
     this.exchangeRates = structuredClone(INITIAL_EXCHANGE_RATES)
     this.lastRebuildAt = INITIAL_REBUILD_AT
     this.baselineSpotByHash = new Map(
@@ -723,6 +731,49 @@ export class DemoSessionState {
   public setExecutionProfiles(profiles: ExecutionProfiles): ExecutionProfiles {
     this.executionProfiles = structuredClone(profiles)
     return this.getExecutionProfiles()
+  }
+
+  public getAdvisorMonthlyUsage(): AdvisorMonthlyUsage {
+    return {
+      months: structuredClone(this.advisorMonthlyUsage),
+    }
+  }
+
+  public recordAdvisorRunUsage(
+    providerId: AiProviderId | null,
+    inputTokens: number,
+    outputTokens: number,
+    month: string = new Date().toISOString().slice(0, 7),
+  ): void {
+    const existing = this.advisorMonthlyUsage.find(
+      (row) => row.month === month && row.providerId === providerId,
+    )
+    if (existing) {
+      existing.runCount += 1
+      existing.inputTokens += inputTokens
+      existing.outputTokens += outputTokens
+      return
+    }
+    this.advisorMonthlyUsage.push({
+      month,
+      providerId,
+      runCount: 1,
+      inputTokens,
+      outputTokens,
+    })
+    this.advisorMonthlyUsage.sort((a, b) => {
+      if (a.month !== b.month) return a.month < b.month ? 1 : -1
+      if (a.providerId === b.providerId) return 0
+      if (a.providerId === null) return 1
+      if (b.providerId === null) return -1
+      return a.providerId < b.providerId ? -1 : 1
+    })
+  }
+
+  public purgeAdvisorRuns(): AdvisorAuditPurgeResponse {
+    const deletedCount = this.advisorMonthlyUsage.reduce((sum, row) => sum + row.runCount, 0)
+    this.advisorMonthlyUsage = []
+    return { deletedCount }
   }
 
   // -------------------------------------------------------------------------

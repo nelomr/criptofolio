@@ -22,7 +22,7 @@ const emit = defineEmits<{ retry: []; rephrase: [message: string]; navigate: [pa
     <AdvisorToolActivity :tools="turn.tools" :live="turn.outcome.kind === 'streaming'" />
 
     <div
-      v-if="turn.answer !== '' || turn.outcome.kind === 'streaming'"
+      v-if="turn.outcome.kind !== 'refused' && (turn.answer !== '' || turn.outcome.kind === 'streaming')"
       data-testid="advisor-answer"
       class="min-w-0 max-w-full text-sm text-fg"
     >

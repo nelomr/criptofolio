@@ -173,4 +173,100 @@ describe('SqliteAdvisorRunLogAdapter', () => {
     const row = rows[0] as unknown as RawRunRow;
     expect(row.steps_used).toBe(4);
   });
+
+  describe('getMonthlyUsage', () => {
+    it('aggregates runs by YYYY-MM month and provider_id including null providers and null token counts', async () => {
+      await adapter.appendRun(
+        buildReceipt({
+          runId: 'run-jan-anth-1',
+          startedAt: '2026-01-10T10:00:00.000Z',
+          providerId: 'anthropic',
+          usage: { inputTokens: 100, outputTokens: 200 },
+        }),
+        { kind: 'completed' },
+      );
+      await adapter.appendRun(
+        buildReceipt({
+          runId: 'run-jan-anth-2',
+          startedAt: '2026-01-20T12:00:00.000Z',
+          providerId: 'anthropic',
+          usage: { inputTokens: 50, outputTokens: 75 },
+        }),
+        { kind: 'completed' },
+      );
+      await adapter.appendRun(
+        buildReceipt({
+          runId: 'run-feb-openai',
+          startedAt: '2026-02-05T08:00:00.000Z',
+          providerId: 'openai',
+          usage: { inputTokens: 300, outputTokens: 400 },
+        }),
+        { kind: 'completed' },
+      );
+      await adapter.appendRun(
+        {
+          runId: 'run-feb-aborted',
+          threadId: 'thread-aborted',
+          startedAt: '2026-02-06T08:00:00.000Z',
+          toolsCalled: [],
+        },
+        { kind: 'aborted' },
+      );
+
+      const rows = await adapter.getMonthlyUsage();
+
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          { month: '2026-01', providerId: 'anthropic', runCount: 2, inputTokens: 150, outputTokens: 275 },
+          { month: '2026-02', providerId: 'openai', runCount: 1, inputTokens: 300, outputTokens: 400 },
+          { month: '2026-02', providerId: null, runCount: 1, inputTokens: 0, outputTokens: 0 },
+        ]),
+      );
+      expect(rows).toHaveLength(3);
+    });
+
+    it('returns an empty array when ai_advisor_runs has no rows', async () => {
+      expect(await adapter.getMonthlyUsage()).toEqual([]);
+    });
+  });
+
+  describe('purgeRuns', () => {
+    it('deletes all rows from ai_advisor_runs, returns deletedCount, and leaves ledger tables untouched', async () => {
+      db.exec(`
+        INSERT INTO assets (id, symbol) VALUES ('BTC', 'BTC');
+        INSERT INTO accounts (id, name, type) VALUES ('acc-1', 'Kraken', 'exchange');
+        INSERT INTO spot_transactions
+          (id, id_hash, account_id, tx_type, asset_in_id, amount_in, total_fiat, price_fiat, fiat_currency, timestamp, status)
+        VALUES ('tx-1', 'h-1', 'acc-1', 'DEPOSIT', 'BTC', '1.50000000', '45000.00', '30000.00', 'EUR', '2024-01-01T10:00:00Z', 'COMPLETED');
+        INSERT INTO tax_lots
+          (id, spot_transaction_id, asset_id, account_id, original_qty, remaining_qty,
+           unit_cost_fiat, total_cost_fiat, fiat_currency, acquisition_timestamp, exchange_location, status)
+        VALUES ('lot-1', 'tx-1', 'BTC', 'acc-1', '1.50000000', '1.50000000', '30000.00', '45000.00', 'EUR',
+                '2024-01-01T10:00:00Z', 'Kraken', 'OPEN');
+      `);
+      const tableNames = (
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+          .all() as Array<{ name: string }>
+      )
+        .map((r) => r.name)
+        .filter((name) => name !== 'ai_advisor_runs');
+      const dumpLedger = () =>
+        JSON.stringify(tableNames.map((name) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]));
+      const before = dumpLedger();
+
+      await adapter.appendRun(buildReceipt({ runId: 'run-1' }), { kind: 'completed' });
+      await adapter.appendRun(buildReceipt({ runId: 'run-2' }), { kind: 'completed' });
+
+      const result = await adapter.purgeRuns();
+
+      expect(result).toEqual({ deletedCount: 2 });
+      expect(await adapter.getMonthlyUsage()).toEqual([]);
+      expect(dumpLedger()).toBe(before);
+    });
+
+    it('returns deletedCount 0 when ai_advisor_runs is already empty', async () => {
+      expect(await adapter.purgeRuns()).toEqual({ deletedCount: 0 });
+    });
+  });
 });

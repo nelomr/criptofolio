@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   putModelChain: vi.fn<(args: { json: unknown }) => Promise<Response>>(),
   getProfiles: vi.fn<() => Promise<Response>>(),
   putProfiles: vi.fn<(args: { json: unknown }) => Promise<Response>>(),
+  getUsage: vi.fn<() => Promise<Response>>(),
+  deleteRuns: vi.fn<() => Promise<Response>>(),
 }))
 
 vi.mock('../../http/BffClient', () => ({
@@ -24,6 +26,8 @@ vi.mock('../../http/BffClient', () => ({
           'model-chain': { $put: mocks.putModelChain },
           'execution-profiles': { $get: mocks.getProfiles, $put: mocks.putProfiles },
         },
+        usage: { $get: mocks.getUsage },
+        runs: { $delete: mocks.deleteRuns },
       },
     },
   },
@@ -44,6 +48,8 @@ beforeEach(() => {
   vi.mocked(mocks.putModelChain).mockReset()
   vi.mocked(mocks.getProfiles).mockReset()
   vi.mocked(mocks.putProfiles).mockReset()
+  vi.mocked(mocks.getUsage).mockReset()
+  vi.mocked(mocks.deleteRuns).mockReset()
 })
 
 describe('RestAdvisorAdapter.getConfig', () => {
@@ -166,6 +172,61 @@ describe('RestAdvisorAdapter execution profiles', () => {
     expect(errorBus.emit).toHaveBeenCalledWith(
       'operation-error',
       expect.objectContaining({ code: 'ADVISOR_EXECUTION_PROFILES_REJECTED' }),
+    )
+  })
+})
+
+describe('RestAdvisorAdapter audit usage & purge', () => {
+  it('validates and returns monthly usage aggregates', async () => {
+    const payload = {
+      months: [
+        { month: '2026-12', providerId: 'anthropic', runCount: 5, inputTokens: 1200, outputTokens: 400 },
+        { month: '2026-11', providerId: null, runCount: 1, inputTokens: 0, outputTokens: 0 },
+      ],
+    }
+    vi.mocked(mocks.getUsage).mockResolvedValue(jsonResponse(payload))
+
+    await expect(new RestAdvisorAdapter().getMonthlyUsage()).resolves.toEqual(payload)
+  })
+
+  it('reports a malformed monthly usage payload to the errorBus and rejects', async () => {
+    vi.mocked(mocks.getUsage).mockResolvedValue(
+      jsonResponse({
+        months: [{ month: 'invalid', providerId: 'openai', runCount: 1, inputTokens: 0, outputTokens: 0 }],
+      }),
+    )
+
+    await expect(new RestAdvisorAdapter().getMonthlyUsage()).rejects.toThrow()
+    expect(errorBus.emit).toHaveBeenCalledWith(
+      'validation-error',
+      expect.objectContaining({ context: 'RestAdvisorAdapter.getMonthlyUsage' }),
+    )
+  })
+
+  it('rejects on an error status from GET /api/advisor/usage', async () => {
+    vi.mocked(mocks.getUsage).mockResolvedValue(jsonResponse({ error: 'boom' }, 500))
+
+    await expect(new RestAdvisorAdapter().getMonthlyUsage()).rejects.toThrow(/500/)
+  })
+
+  it('DELETEs /api/advisor/runs and returns validated deletedCount', async () => {
+    vi.mocked(mocks.deleteRuns).mockResolvedValue(jsonResponse({ deletedCount: 12 }))
+
+    await expect(new RestAdvisorAdapter().purgeRuns()).resolves.toEqual({ deletedCount: 12 })
+    expect(mocks.deleteRuns).toHaveBeenCalledTimes(1)
+    expect(errorBus.emit).not.toHaveBeenCalled()
+  })
+
+  it('reports a server error from DELETE /api/advisor/runs as an operation error and rejects', async () => {
+    vi.mocked(mocks.deleteRuns).mockResolvedValue(jsonResponse({ error: 'boom' }, 500))
+
+    await expect(new RestAdvisorAdapter().purgeRuns()).rejects.toThrow(/500/)
+    expect(errorBus.emit).toHaveBeenCalledWith(
+      'operation-error',
+      expect.objectContaining({
+        code: 'ADVISOR_AUDIT_PURGE_FAILED',
+        message: 'errors.advisor.audit_purge_failed',
+      }),
     )
   })
 })

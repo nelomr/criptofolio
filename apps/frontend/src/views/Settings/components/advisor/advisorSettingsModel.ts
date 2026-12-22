@@ -136,20 +136,37 @@ export type LimitField = (typeof LIMIT_FIELDS)[number]
 
 export type ProfileName = keyof ExecutionProfiles
 
-export type LimitsDraft = Record<LimitField, string>
+export interface ProfileSafetyFields {
+  moderationEnabled?: boolean
+  moderationModelId?: string
+  promptInjectionEnabled?: boolean
+  piiRedactionEnabled?: boolean
+}
+
+export type LimitsDraft = Record<LimitField, string> & ProfileSafetyFields
 export type MeteredDraft = LimitsDraft & { toolBudgets: Record<AdvisorToolName, string> }
 export interface ExecutionProfilesDraft {
   metered: MeteredDraft
   local: LimitsDraft
 }
 
-function limitsToText(source: Record<LimitField, number>): LimitsDraft {
+function pickSafetyFields(source: ProfileSafetyFields): ProfileSafetyFields {
+  const safety: ProfileSafetyFields = {}
+  if (source.moderationEnabled !== undefined) safety.moderationEnabled = source.moderationEnabled
+  if (source.moderationModelId !== undefined) safety.moderationModelId = source.moderationModelId
+  if (source.promptInjectionEnabled !== undefined) safety.promptInjectionEnabled = source.promptInjectionEnabled
+  if (source.piiRedactionEnabled !== undefined) safety.piiRedactionEnabled = source.piiRedactionEnabled
+  return safety
+}
+
+function limitsToText(source: Record<LimitField, number> & ProfileSafetyFields): LimitsDraft {
   return {
     maxSteps: String(source.maxSteps),
     lastMessages: String(source.lastMessages),
     topNHoldings: String(source.topNHoldings),
     lotsPageSize: String(source.lotsPageSize),
     rowsPageSize: String(source.rowsPageSize),
+    ...pickSafetyFields(source),
   }
 }
 
@@ -172,13 +189,14 @@ function toNumber(text: string): number {
   return text.trim() === '' ? Number.NaN : Number(text)
 }
 
-function limitsToNumbers(draft: LimitsDraft): Record<LimitField, number> {
+function limitsToNumbers(draft: LimitsDraft): Record<LimitField, number> & ProfileSafetyFields {
   return {
     maxSteps: toNumber(draft.maxSteps),
     lastMessages: toNumber(draft.lastMessages),
     topNHoldings: toNumber(draft.topNHoldings),
     lotsPageSize: toNumber(draft.lotsPageSize),
     rowsPageSize: toNumber(draft.rowsPageSize),
+    ...pickSafetyFields(draft),
   }
 }
 

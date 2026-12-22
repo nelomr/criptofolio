@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { ADVISOR_TOOL_NAMES, executionProfilesSchema, modelChainSchema } from '../../src/advisor-stream';
 
 const TOGGLE = /enabled?|disabled?|toggle|exposed|hidden|visible|active|allow|deny|include|exclude/i;
+/** Profile-level safety guardrail flags (not per-tool toggles). */
+const PROFILE_SAFETY_FLAGS: readonly string[] = [
+  'moderationEnabled',
+  'promptInjectionEnabled',
+  'piiRedactionEnabled',
+];
 
 /** Every key declared anywhere in a schema, so a toggle nested in a profile or an entry is found too. */
 function keysOf(schema: z.ZodTypeAny): string[] {
@@ -20,7 +26,9 @@ function keysOf(schema: z.ZodTypeAny): string[] {
 }
 
 const offenders = (schema: z.ZodTypeAny) =>
-  keysOf(schema).filter((key) => !(ADVISOR_TOOL_NAMES as readonly string[]).includes(key) && TOGGLE.test(key));
+  keysOf(schema).filter(
+    (key) => !(ADVISOR_TOOL_NAMES as readonly string[]).includes(key) && !PROFILE_SAFETY_FLAGS.includes(key) && TOGGLE.test(key),
+  );
 
 describe('no persisted setting enables or disables an individual advisor tool', () => {
   it('the execution-profile schema has no toggle-like field; per-tool keys are budgets only', () => {

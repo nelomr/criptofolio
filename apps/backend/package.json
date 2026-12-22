@@ -10,7 +10,8 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval:advisor": "tsx --env-file-if-exists=.env src/core/infrastructure/ai/evals/runLiveEvals.ts"
   },
   "dependencies": {
     "@hono/node-server": "catalog:",

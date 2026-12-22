@@ -22,6 +22,8 @@ describe('POST /ask — client hang-up', () => {
       appendRun: async (_receipt, outcome) => {
         outcomes.push(outcome);
       },
+      getMonthlyUsage: async () => [],
+      purgeRuns: async () => ({ deletedCount: 0 }),
     };
     let portFinallyRan = false;
     let release: () => void = () => undefined;
@@ -54,6 +56,8 @@ describe('POST /ask — client hang-up', () => {
     };
     const deps: AdvisorRouteDeps = {
       askAdvisorUC: new AskAdvisorUC(port, runLog, settings),
+      getAdvisorMonthlyUsageUC: { execute: async () => ({ months: [] }) },
+      purgeAdvisorRunLogUC: { execute: async () => ({ deletedCount: 0 }) },
       userSettingsPort: settings,
       vaultCredentialsPort: {} as IVaultCredentialsPort,
       cryptographyPort: {} as ICryptographyPort,

@@ -75,6 +75,8 @@ export function createControlledPort(config: AdvisorConfig = { chain: [], provid
     getExecutionProfiles: vi.fn<IAdvisorPort['getExecutionProfiles']>(),
     setModelChain: vi.fn<IAdvisorPort['setModelChain']>(),
     setExecutionProfiles: vi.fn<IAdvisorPort['setExecutionProfiles']>(),
+    getMonthlyUsage: vi.fn<IAdvisorPort['getMonthlyUsage']>().mockResolvedValue({ months: [] }),
+    purgeRuns: vi.fn<IAdvisorPort['purgeRuns']>().mockResolvedValue({ deletedCount: 0 }),
   }
 
   return {

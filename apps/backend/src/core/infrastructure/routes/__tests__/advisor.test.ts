@@ -65,14 +65,22 @@ function makeDeps(events: AdvisorEvent[] | (() => AsyncIterable<AdvisorEvent>), 
       })();
     }),
   };
+  const getAdvisorMonthlyUsageUC = {
+    execute: vi.fn(async () => ({ months: [] })),
+  };
+  const purgeAdvisorRunLogUC = {
+    execute: vi.fn(async () => ({ deletedCount: 0 })),
+  };
   const deps: AdvisorRouteDeps = {
     askAdvisorUC,
+    getAdvisorMonthlyUsageUC,
+    purgeAdvisorRunLogUC,
     userSettingsPort: new SettingsStub(),
     vaultCredentialsPort: fakeVaultPort([]),
     cryptographyPort: fakeCryptoPort(true),
     ...overrides,
   };
-  return { deps, askAdvisorUC };
+  return { deps, askAdvisorUC, getAdvisorMonthlyUsageUC, purgeAdvisorRunLogUC };
 }
 
 function readSseFrames(text: string) {
@@ -582,5 +590,41 @@ describe('advisor routes — execution profiles round trip', () => {
 
     const getRes = await app.request('/api/advisor/config/execution-profiles');
     expect(await getRes.json()).toEqual(defaultExecutionProfiles());
+  });
+});
+
+describe('advisor routes — audit usage & purge', () => {
+  it('GET /api/advisor/usage delegates to getAdvisorMonthlyUsageUC and returns validated monthly aggregates', async () => {
+    const months = [
+      { month: '2026-04', providerId: 'anthropic' as const, runCount: 3, inputTokens: 450, outputTokens: 210 },
+      { month: '2026-04', providerId: null, runCount: 1, inputTokens: 0, outputTokens: 0 },
+    ];
+    const { deps, getAdvisorMonthlyUsageUC } = makeDeps([], {
+      getAdvisorMonthlyUsageUC: { execute: vi.fn(async () => ({ months })) },
+    });
+    const app = new Hono().route('/api/advisor', createAdvisorApi(deps));
+
+    const res = await app.request('/api/advisor/usage');
+
+    expect(res.status).toBe(200);
+    expect(getAdvisorMonthlyUsageUC.execute).not.toHaveBeenCalled(); // overridden above
+    expect(deps.getAdvisorMonthlyUsageUC.execute).toHaveBeenCalledTimes(1);
+    const body = await res.json();
+    expect(body).toEqual({ months });
+    expect(JSON.stringify(body)).not.toMatch(/prompt|completion|reason|answer/i);
+  });
+
+  it('DELETE /api/advisor/runs delegates to purgeAdvisorRunLogUC and returns validated deletedCount', async () => {
+    const purgeSpy = vi.fn(async () => ({ deletedCount: 4 }));
+    const { deps } = makeDeps([], {
+      purgeAdvisorRunLogUC: { execute: purgeSpy },
+    });
+    const app = new Hono().route('/api/advisor', createAdvisorApi(deps));
+
+    const res = await app.request('/api/advisor/runs', { method: 'DELETE' });
+
+    expect(res.status).toBe(200);
+    expect(purgeSpy).toHaveBeenCalledTimes(1);
+    expect(await res.json()).toEqual({ deletedCount: 4 });
   });
 });

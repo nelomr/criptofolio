@@ -28,6 +28,14 @@ class RunLogSpy implements IAdvisorRunLogPort {
   async appendRun(receipt: AdvisorRunReceipt | AdvisorRunReceiptDraft, outcome: AdvisorRunOutcome): Promise<void> {
     this.calls.push({ receipt, outcome });
   }
+
+  async getMonthlyUsage() {
+    return [];
+  }
+
+  async purgeRuns() {
+    return { deletedCount: 0 };
+  }
 }
 
 function buildReceipt(overrides: Partial<ProfiledAdvisorRunReceipt> = {}): ProfiledAdvisorRunReceipt {

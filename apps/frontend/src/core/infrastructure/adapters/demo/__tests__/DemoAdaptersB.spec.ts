@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Money } from '@criptofolio/core-domain'
 import {
+  advisorAuditPurgeResponseSchema,
+  advisorMonthlyUsageSchema,
   advisorStreamEventSchema,
   defaultExecutionProfiles,
   type AdvisorStreamEvent,
@@ -447,6 +449,26 @@ describe('DemoAdvisorAdapter', () => {
     const saved = await adapter.setExecutionProfiles(updatedProfiles)
     expect(saved.metered.maxSteps).toBe(8)
     expect((await adapter.getExecutionProfiles()).metered.maxSteps).toBe(8)
+  })
+
+  it('serves seeded monthly usage across providers and clears audit rows in memory on purge', async () => {
+    const initialUsage = await adapter.getMonthlyUsage()
+    expect(() => advisorMonthlyUsageSchema.parse(initialUsage)).not.toThrow()
+    expect(initialUsage.months.length).toBeGreaterThanOrEqual(2)
+    const seededProviders = new Set(initialUsage.months.map((row) => row.providerId))
+    expect(seededProviders.size).toBeGreaterThanOrEqual(2)
+
+    const expectedDeleted = initialUsage.months.reduce((sum, row) => sum + row.runCount, 0)
+    const purgeResult = await adapter.purgeRuns()
+    expect(() => advisorAuditPurgeResponseSchema.parse(purgeResult)).not.toThrow()
+    expect(purgeResult.deletedCount).toBe(expectedDeleted)
+
+    const afterPurge = await adapter.getMonthlyUsage()
+    expect(afterPurge.months).toEqual([])
+    expect((await adapter.purgeRuns()).deletedCount).toBe(0)
+
+    state.reset()
+    expect((await adapter.getMonthlyUsage()).months).toEqual(initialUsage.months)
   })
 })
 

@@ -35,6 +35,8 @@ describe('advisor rollback: no model chain configured', () => {
       '/advisor',
       createAdvisorApi({
         askAdvisorUC: { execute: (input) => container.askAdvisorUC.execute(input) },
+        getAdvisorMonthlyUsageUC: { execute: () => container.getAdvisorMonthlyUsageUC.execute() },
+        purgeAdvisorRunLogUC: { execute: () => container.purgeAdvisorRunLogUC.execute() },
         userSettingsPort: container.userSettingsPort,
         vaultCredentialsPort: container.vaultCredentialsPort,
         cryptographyPort: container.cryptographyPort,
