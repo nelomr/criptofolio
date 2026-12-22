@@ -1,5 +1,12 @@
 # @criptofolio/database
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [[`90f47de`](https://github.com/nelomr/criptofolio/commit/90f47def784b65dde94fb29f72f5658514d2dfb6)]:
+  - @criptofolio/shared-types@0.5.0
+
 ## 0.3.0
 
 ### Minor Changes
